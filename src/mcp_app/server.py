@@ -67,7 +67,10 @@ def create_app(
         upstream_origins=settings.upstream_origins(),
         allowlist=AllowListSource(settings.allowlist_file),
         jwks=JwksFetcher(
-            settings.oidc_jwks_url, timeout=settings.oidc_jwks_timeout, transport=jwks_transport
+            settings.oidc_jwks_url,
+            timeout=settings.oidc_jwks_timeout,
+            transport=jwks_transport,
+            ca_file=settings.oidc_ca_file,
         ),
         audit=sink,
         revocations=revocation_source(settings),

@@ -25,6 +25,7 @@ import binascii
 import json
 import logging
 import os
+import ssl
 import threading
 import time
 from collections.abc import Callable, Iterable, Mapping
@@ -124,10 +125,15 @@ class JwksFetcher:
         *,
         timeout: float = 5.0,
         transport: httpx.BaseTransport | None = None,
+        ca_file: str = "",
     ) -> None:
         self._url = url
         self._timeout = timeout
         self._transport = transport
+        # Explicit, because trust_env=False also ignores SSL_CERT_FILE.
+        self._verify: ssl.SSLContext | bool = (
+            ssl.create_default_context(cafile=ca_file) if ca_file else True
+        )
 
     def __call__(self) -> object:
         with httpx.Client(
@@ -135,6 +141,7 @@ class JwksFetcher:
             transport=self._transport,
             follow_redirects=False,
             trust_env=False,
+            verify=self._verify,
         ) as client:
             response = client.get(self._url, headers={"Accept": "application/json"})
             response.raise_for_status()

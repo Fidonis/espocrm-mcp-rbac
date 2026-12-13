@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _SRC_DIR = Path(__file__).resolve().parent
@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     oidc_issuer: str = Field(min_length=1)
     oidc_jwks_url: str = Field(min_length=1)
     oidc_jwks_timeout: float = Field(default=5.0, gt=0, le=10)
+    # CA bundle that verifies the key set address (a platform with its own CA);
+    # empty: the system bundle. SSL_CERT_FILE is read as well, because the
+    # fetch ignores the environment's proxy and TLS variables otherwise.
+    oidc_ca_file: str = Field(
+        default="", validation_alias=AliasChoices("OIDC_CA_FILE", "SSL_CERT_FILE")
+    )
 
     # Check chain (papaia_kit.authz)
     authz_audience: str = "mcp-espocrm"
