@@ -36,6 +36,7 @@ RELAY = "papaia-chat-relay"
 READER = "papaia-work"
 SERVICE = "svc-flow-events"
 FOREIGN = "papaia-kit-testclient"
+ME = "papaia-me"
 ACCOUNT_ID = "6560a1b2c3d4e5f60"
 CONTACT_ID = "6560a1b2c3d4e5f61"
 
@@ -52,6 +53,7 @@ ALLOWLIST_CLIENTS: dict[str, list[str]] = {
     RELAY: ["read", "write", "check"],
     READER: ["read"],
     SERVICE: ["read", "write", "check"],
+    ME: ["read"],
 }
 ALLOWLIST: dict[str, Any] = {"version": 1, "audiences": {AUDIENCE: ALLOWLIST_CLIENTS}}
 
@@ -110,6 +112,8 @@ class Harness:
     espocrm: respx.MockRouter
     allowlist_dir: Path
     jwks_fetches: list[int] = field(default_factory=list)
+    # The personal area's app (its own TLS port in production).
+    personal: httpx.AsyncClient | None = None
 
     async def rpc(
         self,
@@ -182,13 +186,18 @@ async def harness(tmp_path: Path, keys: Keys) -> AsyncIterator[Harness]:
     with respx.mock(base_url=ESPOCRM, assert_all_called=False) as espocrm:
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://mcp.test") as c:
+            me_transport = httpx.ASGITransport(app=app.state.personal_area)
+            async with (
+                httpx.AsyncClient(transport=transport, base_url="http://mcp.test") as c,
+                httpx.AsyncClient(transport=me_transport, base_url="https://me.test") as me,
+            ):
                 yield Harness(
                     client=c,
                     audit=audit,
                     espocrm=espocrm,
                     allowlist_dir=Path(settings.azp_allowlist_dir),
                     jwks_fetches=fetches,
+                    personal=me,
                 )
 
 

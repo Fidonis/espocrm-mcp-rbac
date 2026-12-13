@@ -23,4 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Errors as the kit's `error.v1` envelope; `papaia.audit/1` rows for writes,
   service-account calls and refusals.
 - 60-second refusal memory for subjects EspoCRM does not know.
+- Personal area for Mein Bereich (personal-area contract version 1) on its own
+  TLS port (`ME_TLS_DIR`, `ME_PORT`): settings, summary and export of the
+  records a person is assigned to or created, behind the check chain for
+  persons, for the client `papaia-me` only, one audit row per request; the
+  export needs a sign-in at most 300 s old. The certificate of the platform PKI
+  is renewed without a restart.
 - Container image (non-root uid 10001, read-only root file system), `/health`.

@@ -76,10 +76,18 @@ class Settings(BaseSettings):
     # Largest MCP request body the server reads before the check chain.
     mcp_max_body_bytes: int = Field(default=1_048_576, gt=0)
 
+    # Personal area of Mein Bereich (personal-area contract version 1): a TLS
+    # listener on its own port with the server certificate of the platform PKI.
+    # The folder holds tls.crt, tls.key and generation; empty: no listener.
+    me_tls_dir: str | None = None
+    me_port: int = Field(default=8443, ge=1024, le=65535)
+
     # Logging
     log_level: str = "INFO"
 
-    @field_validator("authz_revocations_file", "audit_file", "espocrm_public_url", mode="before")
+    @field_validator(
+        "authz_revocations_file", "audit_file", "espocrm_public_url", "me_tls_dir", mode="before"
+    )
     @classmethod
     def _empty_means_unset(cls, value: Any) -> Any:
         # Compose renders an unset variable as an empty string.
@@ -99,6 +107,12 @@ class Settings(BaseSettings):
                 "set AUTHZ_REVOCATIONS_FILE (production) or AUTHZ_REVOCATIONS_DISABLED=true "
                 "(local test only)"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _ports_differ(self) -> Settings:
+        if self.me_tls_dir is not None and self.me_port == self.mcp_port:
+            raise ValueError("ME_PORT must differ from MCP_PORT")
         return self
 
     def upstream_origins(self) -> dict[str, list[str]]:

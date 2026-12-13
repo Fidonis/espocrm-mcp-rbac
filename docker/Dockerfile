@@ -80,7 +80,9 @@ LABEL org.opencontainers.image.title="espocrm-mcp-rbac" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="Fidonis"
 
-EXPOSE 8000
+# 8000: MCP (behind the check chain); 8443: the personal area for Mein Bereich (TLS,
+# only while ME_TLS_DIR is set).
+EXPOSE 8000 8443
 
 # /health needs no token. sh -c lets the check read MCP_PORT at runtime.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

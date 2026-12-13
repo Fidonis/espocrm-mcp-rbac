@@ -18,6 +18,7 @@ from config import Settings
 
 from .errors import EnvelopeMiddleware
 from .middleware import AuthzMiddleware
+from .personal import PersonalArea
 from .tools import Runner, register_tools
 
 logger = logging.getLogger(__name__)
@@ -53,7 +54,11 @@ def create_app(
     jwks_transport: httpx.BaseTransport | None = None,
     espocrm_transport: httpx.AsyncBaseTransport | None = None,
 ) -> Starlette:
-    """Build the ASGI app: MCP route behind the check chain, plus /health and /healthz."""
+    """Build the ASGI app: MCP route behind the check chain, plus /health and /healthz.
+
+    ``app.state.personal_area`` holds the personal area's app, which ``main`` serves
+    on its own TLS port while ``ME_TLS_DIR`` is set.
+    """
     # httpx logs every request URL at INFO, and a URL to EspoCRM can carry a
     # search text: its request lines are never logged, whatever the level.
     for name in ("httpx", "httpcore"):
@@ -79,10 +84,11 @@ def create_app(
         # Logged by the source; the server starts and refuses every token.
         authz.released_effects("-")
 
+    refusals = RefusalCache(settings.espocrm_refusal_ttl)
     runner = Runner(
         settings,
         audit=sink,
-        refusals=RefusalCache(settings.espocrm_refusal_ttl),
+        refusals=refusals,
         transport=espocrm_transport,
     )
     mcp: FastMCP = FastMCP(name="espocrm-mcp-rbac", instructions=INSTRUCTIONS)
@@ -98,4 +104,9 @@ def create_app(
     app.add_route("/health", _health, methods=["GET"])
     app.add_route("/healthz", _health, methods=["GET"])
     app.add_middleware(AuthzMiddleware, authz=authz, max_body_bytes=settings.mcp_max_body_bytes)
+    # The personal area: its own app on its own TLS port (main.py), with the same
+    # chain, audit sink and refusal memory as the tools.
+    app.state.personal_area = PersonalArea(
+        settings, authz=authz, audit=sink, refusals=refusals, transport=espocrm_transport
+    )
     return app
