@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "audiences": {
+    "mcp-espocrm": {
+      "papaia-chat-relay": ["read", "write", "check"]
+    }
+  }
+}

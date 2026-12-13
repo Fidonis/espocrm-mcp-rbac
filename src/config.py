@@ -1,0 +1,113 @@
+"""Application settings loaded from the environment (or a ``.env`` file next to this one)."""
+
+from __future__ import annotations
+
+import json
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from pydantic import Field, field_validator, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_SRC_DIR = Path(__file__).resolve().parent
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(_SRC_DIR / ".env"),
+        env_file_encoding="utf-8",
+        case_sensitive=False,
+        extra="ignore",
+    )
+
+    # Identity provider: the issuer exactly as in the tokens' `iss`, and the
+    # address the server fetches the realm keys from (inside the platform
+    # network this is usually not the public issuer host).
+    oidc_issuer: str = Field(min_length=1)
+    oidc_jwks_url: str = Field(min_length=1)
+    oidc_jwks_timeout: float = Field(default=5.0, gt=0, le=10)
+
+    # Check chain (papaia_kit.authz)
+    authz_audience: str = "mcp-espocrm"
+    # `addon` for a server outside the suite (the chat reaches it through the
+    # core chat relay); `platform` only for a server of the suite.
+    authz_trust: str = "addon"
+    # Folder the core mounts read-only; it holds azp-allowlist.json, which is
+    # replaced by rename and read again whenever it changes.
+    azp_allowlist_dir: str = "/run/papaia/azp"
+    # Writer name of this server's papaia.audit/1 rows.
+    audit_writer: str = "espocrm/espocrm-mcp"
+    # Upstream origins of the chain holder as published in the platform
+    # catalog, as JSON, e.g. {"papaia-data": ["papaia-studio-gateway"]}.
+    authz_upstream_origins: str = "{}"
+    # Revocation list (step 5 of the chain). Production mounts the list of the
+    # core's security state and sets AUTHZ_REVOCATIONS_FILE. A local test
+    # without that list sets AUTHZ_REVOCATIONS_DISABLED=true; the server then
+    # logs a warning at start. Neither set: the server does not start.
+    authz_revocations_file: str | None = None
+    authz_revocations_disabled: bool = False
+
+    # Audit rows (papaia.audit/1): one JSON document per line, appended to this
+    # file; unset writes them to standard error.
+    audit_file: str | None = None
+
+    # EspoCRM
+    espocrm_url: str = "http://espocrm:8080"
+    # Public address of the EspoCRM web interface, used only for the `link`
+    # field of get_account. Unset: `link` is null.
+    espocrm_public_url: str | None = None
+    espocrm_token_header: str = "X-Oidc-Token"
+    espocrm_http_timeout: float = Field(default=20.0, gt=0)
+    # Seconds a subject that EspoCRM answered 401 for is refused by this server
+    # itself, so that repeated calls cannot trip EspoCRM's sign-in lockout.
+    espocrm_refusal_ttl: float = Field(default=60.0, ge=1)
+
+    # MCP server
+    mcp_host: str = "0.0.0.0"
+    mcp_port: int = 8000
+    mcp_path: str = "/mcp"
+    # Largest MCP request body the server reads before the check chain.
+    mcp_max_body_bytes: int = Field(default=1_048_576, gt=0)
+
+    # Logging
+    log_level: str = "INFO"
+
+    @field_validator("authz_revocations_file", "audit_file", "espocrm_public_url", mode="before")
+    @classmethod
+    def _empty_means_unset(cls, value: Any) -> Any:
+        # Compose renders an unset variable as an empty string.
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
+    @field_validator("espocrm_url", "espocrm_public_url")
+    @classmethod
+    def _no_trailing_slash(cls, value: str | None) -> str | None:
+        return value.rstrip("/") if value else value
+
+    @model_validator(mode="after")
+    def _revocations_decided(self) -> Settings:
+        if self.authz_revocations_file is None and not self.authz_revocations_disabled:
+            raise ValueError(
+                "set AUTHZ_REVOCATIONS_FILE (production) or AUTHZ_REVOCATIONS_DISABLED=true "
+                "(local test only)"
+            )
+        return self
+
+    def upstream_origins(self) -> dict[str, list[str]]:
+        """``AUTHZ_UPSTREAM_ORIGINS`` as a mapping; the kit validates the content."""
+        data = json.loads(self.authz_upstream_origins or "{}")
+        if not isinstance(data, dict):
+            raise ValueError("AUTHZ_UPSTREAM_ORIGINS must be a JSON object")
+        return {str(k): list(v) for k, v in data.items()}
+
+    @property
+    def allowlist_file(self) -> Path:
+        return Path(self.azp_allowlist_dir) / "azp-allowlist.json"
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return the cached singleton settings instance."""
+    return Settings()  # type: ignore[call-arg]

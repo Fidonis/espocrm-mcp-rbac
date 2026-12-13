@@ -1,0 +1,194 @@
+# espocrm-mcp-rbac
+
+An MCP server that exposes [EspoCRM](https://www.espocrm.com/) to papaia over
+**streamable HTTP**. Every request passes the papaia check chain of
+`papaia-kit`; every tool then acts in EspoCRM **as the caller**, with the
+caller's own token, so EspoCRM's ACL (roles, teams, ownership) decides what the
+caller sees and may change. The server holds no EspoCRM credentials and applies
+no access filter of its own.
+
+```
+┌──────────────┐  Bearer (aud=mcp-espocrm)  ┌──────────────────┐  X-Oidc-Token  ┌─────────┐
+│ MCP client   │ ─────────────────────────▶ │ espocrm-mcp-rbac │ ─────────────▶ │ EspoCRM │
+│ (chat relay, │                            │  check chain     │                │  ACL    │
+│  flow, ...)  │                            └──────────────────┘                └─────────┘
+└──────────────┘                                     │
+                                                     ▼
+                                       identity provider (JWKS)
+```
+
+## How it works
+
+1. The client sends `Authorization: Bearer <token>` and, optionally,
+   `X-Papaia-Correlation-Id`.
+2. The kit's `CheckChain` checks the token once per HTTP request: signature
+   against the JWKS, issuer, `typ`, expiry, audience `mcp-espocrm` (a single
+   audience), the client (`azp`) against the allow list, the operation's
+   effect against what the allow list released for that client, the identity
+   kind, the role and the revocation list. The operation and its effect come
+   from the JSON-RPC body (`tools/call` of a declared tool; every other MCP
+   method is a read).
+3. Role rule: a **person** needs the client role `espocrm-user` or
+   `espocrm-admin`; a **service account** needs no role (the allow list decides).
+4. The tool checks its arguments against the declared input schema
+   (`additionalProperties: false` everywhere), then calls the EspoCRM REST API
+   with `X-Oidc-Token: <the same token>` and `X-Papaia-Correlation-Id`.
+5. EspoCRM signs the caller in from the token and enforces its own rights.
+   `403` and `404` both become `forbidden_or_not_found`; nothing tells a hidden
+   record from a missing one.
+
+EspoCRM must have its OIDC sign-in enabled and accept the token header
+(`ESPOCRM_TOKEN_HEADER`, default `X-Oidc-Token`).
+
+## Tools
+
+| Tool | Effect | EspoCRM |
+|---|---|---|
+| `find_account` | read | `GET Account` with `textFilter` |
+| `get_account` | read | `GET Account/{id}` plus contacts and open opportunities |
+| `find_contact` | read | `GET Contact` with `textFilter` |
+| `list_activities` | read | meetings, calls, emails, tasks and posts of an account |
+| `list_opportunities` | read | opportunities of an account or overall, open only by default |
+| `add_note` | write | `POST Note` (type Post) on an account, contact, opportunity or case |
+| `log_call` | write | `POST Call` on an account (Held if in the past, else Planned) |
+| `create_task` | write | `POST Task` on an account, contact, opportunity or case |
+| `describe_access` | read | the caller's own rights from `GET App/user` |
+| `check_access` | check | up to 100 records, one record read each (`select=id`) |
+
+`src/mcp_app/operations.json` is the declaration of these operations (name,
+effect, retry, strict input and output schemas, data class). The server
+registers exactly these tools; `exposes-entry.yaml` carries the same
+operations for the platform catalog. Tests keep all three in step.
+
+### describe_access
+
+Answers `{scopes, as_of}` from the ACL table of the caller, never content.
+Resource types: `account`, `contact`, `opportunity`, `case`, `note`, `call`,
+`task`. `ids_or_pattern` reads:
+
+| Pattern | Meaning (EspoCRM level) |
+|---|---|
+| `*` | every record (`all`, `yes`) |
+| `team:*` | records of the caller's teams (`team`) |
+| `own:*` | records assigned to or created by the caller (`own`) |
+| `parent:*` | notes: readable where the parent record is readable |
+
+A narrower pattern is listed only when it adds rights (`edit` maps to `write`).
+
+### check_access
+
+`read` reads each record as the caller. `write` and `delete` read the record
+and compare the ACL level with ownership (`assignedUserId`,
+`assignedUsersIds`, `createdById`) and teams (`teamsIds`). Notes are reported
+as not writable or deletable (EspoCRM allows that to the author only, within a
+time window). Results come back in the order asked.
+
+## Errors and audit
+
+Every refused or failed tool call is a JSON-RPC error whose `data` is the
+kit's `error.v1` envelope (`PK-ACCESS-001`, `PK-INPUT-001`,
+`PK-UPSTREAM-001`, `PK-CONTRACT-001`, ...) with the correlation id. A request
+the chain refuses gets HTTP 401 or 403 with `application/problem+json`.
+
+Audit rows (`papaia.audit/1`) are written for every write, every call under a
+service account and every refusal, as JSON lines to `AUDIT_FILE` or standard
+error. Rows carry identifiers only. Tokens, arguments, search texts and record
+content never reach a log line, an audit row or an error.
+
+EspoCRM blocks a client address after more than ten failed sign-ins within a
+minute. A subject that EspoCRM answered `401` for is therefore refused by this
+server itself for `ESPOCRM_REFUSAL_TTL` seconds (default 60).
+
+## Configuration
+
+All settings are environment variables (or `src/.env`); see
+[`src/.env.example`](src/.env.example).
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OIDC_ISSUER` | required | issuer of the tokens (https) |
+| `OIDC_JWKS_URL` | required | key set of the issuer |
+| `OIDC_JWKS_TIMEOUT` | `5` | seconds |
+| `AUTHZ_AUDIENCE` | `mcp-espocrm` | the audience the tokens must carry |
+| `AUTHZ_TRUST` | `addon` | trust level of the server in the check chain |
+| `AZP_ALLOWLIST_DIR` | `/run/papaia/azp` | folder holding `azp-allowlist.json` |
+| `AUTHZ_REVOCATIONS_FILE` | unset | revocation list of the platform |
+| `AUTHZ_REVOCATIONS_DISABLED` | `false` | local tests only, see below |
+| `AUTHZ_UPSTREAM_ORIGINS` | `{}` | JSON: browser origins per client |
+| `AUDIT_WRITER` | `espocrm/espocrm-mcp` | writer name of the audit rows |
+| `AUDIT_FILE` | unset (stderr) | file for the audit rows |
+| `ESPOCRM_URL` | `http://espocrm:8080` | EspoCRM inside the network |
+| `ESPOCRM_PUBLIC_URL` | unset | browser address, for the link of `get_account` |
+| `ESPOCRM_TOKEN_HEADER` | `X-Oidc-Token` | header EspoCRM reads the token from |
+| `ESPOCRM_HTTP_TIMEOUT` | `20` | seconds |
+| `ESPOCRM_REFUSAL_TTL` | `60` | seconds an unknown subject is refused |
+| `MCP_HOST` / `MCP_PORT` / `MCP_PATH` | `0.0.0.0` / `8000` / `/mcp` | listener |
+| `MCP_MAX_BODY_BYTES` | `1048576` | largest request body |
+| `LOG_LEVEL` | `INFO` | |
+
+**Allow list.** The papaia core writes
+`$PAPAIA_CONFIG_DIR/security/addon-azp/mcp-espocrm/azp-allowlist.json`; mount
+that **folder** read-only at `AZP_ALLOWLIST_DIR` (a single-file mount would
+keep the old content after the core replaces the file). The file is read again
+whenever it changes. A missing or invalid file refuses every request. The chat
+reaches this server through `papaia-chat-relay`; an example is
+[`docker/azp-allowlist.example.json`](docker/azp-allowlist.example.json).
+
+**Revocations.** Production needs `AUTHZ_REVOCATIONS_FILE`. The server refuses
+to start without either the file or `AUTHZ_REVOCATIONS_DISABLED=true`; the
+latter is meant for local tests and logs a warning at every start.
+
+## Running
+
+```bash
+cd src
+uv sync
+cp .env.example .env      # adjust
+uv run python main.py
+```
+
+Container:
+
+```bash
+docker build -f docker/Dockerfile -t papaia-espocrm-mcp:0.1.0-dev .
+docker compose -f docker/docker-compose.yml up -d
+```
+
+The image runs as uid 10001 and works with a read-only root file system.
+`GET /health` (and `/healthz`) answer `{"status": "ok"}` without a token.
+
+## Development
+
+```bash
+cd src
+uv sync
+uv run ruff check .. && uv run ruff format --check ..
+uv run mypy . ../tests
+uv run pytest
+```
+
+The tests sign tokens with a key generated for the run, serve the JWKS from an
+in-process transport and mock EspoCRM with `respx`; they need no network.
+
+`papaia-kit` is vendored under `vendor/papaia-kit/` and pinned with its SHA-256
+in [`kit.lock`](kit.lock) and `src/uv.lock`.
+
+## Layout
+
+```
+exposes-entry.yaml         # catalog entry espocrm.crm
+kit.lock                   # vendored papaia-kit, version and SHA-256
+vendor/papaia-kit/         # the kit's release wheel
+docker/                    # Dockerfile, compose file, examples
+src/
+  main.py                  # entry point (uvicorn)
+  config.py                # settings
+  auth/                    # check chain wiring, audit rows, refusal memory
+  espocrm/                 # REST client and the operations' field mapping
+  mcp_app/                 # FastMCP app, middleware, tools, declaration, errors
+tests/
+```
+
+## License
+
+MIT, see [LICENSE](LICENSE). Trademarks: see [TRADEMARK.md](TRADEMARK.md).

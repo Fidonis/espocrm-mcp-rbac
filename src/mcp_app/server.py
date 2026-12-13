@@ -1,0 +1,98 @@
+"""FastMCP server assembly: tools, check chain middleware and the Starlette app."""
+
+from __future__ import annotations
+
+import logging
+
+import httpx
+from fastmcp import FastMCP
+from papaia_kit.authz import AuditSink, RevocationSource
+from starlette.applications import Starlette
+from starlette.requests import Request
+from starlette.responses import JSONResponse
+
+from auth.audit import AuditLog
+from auth.authz import AllowListSource, JwksFetcher, RevocationFileSource, ServerAuthz
+from auth.refusals import RefusalCache
+from config import Settings
+
+from .errors import EnvelopeMiddleware
+from .middleware import AuthzMiddleware
+from .tools import Runner, register_tools
+
+logger = logging.getLogger(__name__)
+
+INSTRUCTIONS = (
+    "Tool server for EspoCRM: accounts, contacts, opportunities, activities, notes, "
+    "calls and tasks. Every call acts in EspoCRM as the identity of the token, and "
+    "EspoCRM's own rights decide what is visible and what may be changed. "
+    "describe_access and check_access tell the caller's own rights."
+)
+
+
+async def _health(_request: Request) -> JSONResponse:
+    # healthz.v1: the status only, no versions, names or reasons.
+    return JSONResponse({"status": "ok"})
+
+
+def revocation_source(settings: Settings) -> RevocationSource | None:
+    if settings.authz_revocations_disabled:
+        logger.warning(
+            "Revocation list disabled (AUTHZ_REVOCATIONS_DISABLED); allowed for a local "
+            "test only, never in production"
+        )
+        return None
+    assert settings.authz_revocations_file is not None  # checked by Settings
+    return RevocationFileSource(settings.authz_revocations_file)
+
+
+def create_app(
+    settings: Settings,
+    *,
+    audit: AuditSink | None = None,
+    jwks_transport: httpx.BaseTransport | None = None,
+    espocrm_transport: httpx.AsyncBaseTransport | None = None,
+) -> Starlette:
+    """Build the ASGI app: MCP route behind the check chain, plus /health and /healthz."""
+    # httpx logs every request URL at INFO, and a URL to EspoCRM can carry a
+    # search text: its request lines are never logged, whatever the level.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    sink: AuditSink = audit or AuditLog(settings.audit_file)
+    authz = ServerAuthz(
+        audience=settings.authz_audience,
+        issuer=settings.oidc_issuer,
+        trust=settings.authz_trust,
+        writer=settings.audit_writer,
+        upstream_origins=settings.upstream_origins(),
+        allowlist=AllowListSource(settings.allowlist_file),
+        jwks=JwksFetcher(
+            settings.oidc_jwks_url, timeout=settings.oidc_jwks_timeout, transport=jwks_transport
+        ),
+        audit=sink,
+        revocations=revocation_source(settings),
+    )
+    if authz.allowlist_error is not None:
+        # Logged by the source; the server starts and refuses every token.
+        authz.released_effects("-")
+
+    runner = Runner(
+        settings,
+        audit=sink,
+        refusals=RefusalCache(settings.espocrm_refusal_ttl),
+        transport=espocrm_transport,
+    )
+    mcp: FastMCP = FastMCP(name="espocrm-mcp-rbac", instructions=INSTRUCTIONS)
+    mcp.add_middleware(EnvelopeMiddleware())
+    register_tools(mcp, runner, settings)
+
+    app: Starlette = mcp.http_app(
+        path=settings.mcp_path,
+        transport="streamable-http",
+        json_response=True,
+        stateless_http=True,
+    )
+    app.add_route("/health", _health, methods=["GET"])
+    app.add_route("/healthz", _health, methods=["GET"])
+    app.add_middleware(AuthzMiddleware, authz=authz, max_body_bytes=settings.mcp_max_body_bytes)
+    return app

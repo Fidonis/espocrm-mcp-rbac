@@ -1,0 +1,2 @@
+# Lint settings of the whole repository are the ones of the server project.
+extend = "src/pyproject.toml"

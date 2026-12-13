@@ -1,0 +1,26 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- MCP server for EspoCRM behind the papaia check chain (`papaia-kit` 0.3.1):
+  issuer, audience `mcp-espocrm`, client allow list read from
+  `AZP_ALLOWLIST_DIR`, effect release, roles `espocrm-user` / `espocrm-admin`
+  for persons, no role for service accounts, revocation list.
+- Every call acts in EspoCRM as the caller (`X-Oidc-Token`); EspoCRM's ACL
+  decides. Correlation id passed on as `X-Papaia-Correlation-Id`.
+- Read tools `find_account`, `get_account`, `find_contact`, `list_activities`,
+  `list_opportunities`; write tools `add_note`, `log_call`, `create_task`;
+  standard operations `describe_access` and `check_access`.
+- Declared operations (`src/mcp_app/operations.json`) with strict input and
+  output schemas; catalog entry `exposes-entry.yaml` (`espocrm.crm`).
+- Errors as the kit's `error.v1` envelope; `papaia.audit/1` rows for writes,
+  service-account calls and refusals.
+- 60-second refusal memory for subjects EspoCRM does not know.
+- Container image (non-root uid 10001, read-only root file system), `/health`.

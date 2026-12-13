@@ -1,0 +1,855 @@
+# The `exposes` list item of the catalog entry espocrm.crm (exposes.v1).
+#
+# Paste it under `exposes:` of the add-on manifest papaia-app.yaml. Its
+# operations are the ones in src/mcp_app/operations.json; tests/test_operations.py
+# keeps the two equal and checks this entry against the kit's schema.
+id: espocrm.crm
+kind: mcp
+title:
+  de: CRM (EspoCRM)
+  en: CRM (EspoCRM)
+description:
+  de: Firmen, Kontakte, Verkaufschancen und Aktivitäten im CRM, mit den Rechten der aufrufenden Person
+    in EspoCRM.
+  en: Accounts, contacts, opportunities and activities in the CRM, with the caller's own rights in EspoCRM.
+address:
+  service: espocrm-mcp
+  port: 8000
+  scheme: http
+  path: /mcp
+audience: mcp-espocrm
+identity:
+  - person
+  - service
+standard_operations:
+  - describe_access
+  - check_access
+roles:
+  - name: espocrm-user
+    title:
+      de: CRM nutzen
+      en: Use the CRM
+    description:
+      de: Zugriff auf das CRM über die Werkzeuge; was sichtbar ist, entscheiden die Rechte in EspoCRM.
+      en: Access to the CRM through its tools; EspoCRM's own rights decide what is visible.
+  - name: espocrm-admin
+    title:
+      de: CRM verwalten
+      en: Manage the CRM
+    description:
+      de: Wie CRM nutzen; die Verwaltungsrechte selbst vergibt EspoCRM.
+      en: As Use the CRM; EspoCRM itself grants the administration rights.
+operations:
+  - name: find_account
+    version: 1
+    title:
+      de: Firmen suchen
+      en: Find accounts
+    description:
+      de: Sucht Firmen im CRM nach Name, Website oder E-Mail-Adresse. Liefert nur Firmen, die die aufrufende
+        Person sehen darf.
+      en: Searches accounts in the CRM by name, website or e-mail address. Returns only accounts the caller
+        may see.
+    via: tools
+    effect: read
+    retry: safe
+    input_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - q
+      properties:
+        q:
+          type: string
+          minLength: 1
+          maxLength: 200
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+    output_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - count
+        - accounts
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        accounts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - id
+              - name
+              - type
+              - website
+              - city
+            properties:
+              id:
+                type: string
+                pattern: ^[0-9a-f]{17}$(?![\s\S])
+              name:
+                type: string
+              type:
+                type:
+                  - string
+                  - 'null'
+              website:
+                type:
+                  - string
+                  - 'null'
+              city:
+                type:
+                  - string
+                  - 'null'
+          maxItems: 50
+    data_class_max: personal
+    rights_check: server
+  - name: get_account
+    version: 1
+    title:
+      de: Firma anzeigen
+      en: Get account
+    description:
+      de: Eine Firma mit Kontakten und offenen Verkaufschancen.
+      en: One account with its contacts and open opportunities.
+    via: tools
+    effect: read
+    retry: safe
+    input_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+    output_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - name
+        - type
+        - industry
+        - website
+        - phone
+        - email
+        - city
+        - country
+        - description
+        - assigned_user
+        - teams
+        - contacts
+        - open_opportunities
+        - link
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+        name:
+          type: string
+        type:
+          type:
+            - string
+            - 'null'
+        industry:
+          type:
+            - string
+            - 'null'
+        website:
+          type:
+            - string
+            - 'null'
+        phone:
+          type:
+            - string
+            - 'null'
+        email:
+          type:
+            - string
+            - 'null'
+        city:
+          type:
+            - string
+            - 'null'
+        country:
+          type:
+            - string
+            - 'null'
+        description:
+          type:
+            - string
+            - 'null'
+        assigned_user:
+          type:
+            - string
+            - 'null'
+        teams:
+          type: array
+          items:
+            type: string
+        contacts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - id
+              - name
+              - title
+              - email
+              - phone
+            properties:
+              id:
+                type: string
+                pattern: ^[0-9a-f]{17}$(?![\s\S])
+              name:
+                type: string
+              title:
+                type:
+                  - string
+                  - 'null'
+              email:
+                type:
+                  - string
+                  - 'null'
+              phone:
+                type:
+                  - string
+                  - 'null'
+          maxItems: 50
+        open_opportunities:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - id
+              - name
+              - stage
+              - amount
+              - close_date
+            properties:
+              id:
+                type: string
+                pattern: ^[0-9a-f]{17}$(?![\s\S])
+              name:
+                type: string
+              stage:
+                type:
+                  - string
+                  - 'null'
+              amount:
+                type:
+                  - number
+                  - 'null'
+              close_date:
+                type:
+                  - string
+                  - 'null'
+                maxLength: 32
+          maxItems: 50
+        link:
+          type:
+            - string
+            - 'null'
+    data_class_max: personal
+    resource:
+      type: account
+      id_field: id
+    rights_check: server
+  - name: find_contact
+    version: 1
+    title:
+      de: Kontakte suchen
+      en: Find contacts
+    description:
+      de: Sucht Kontaktpersonen im CRM nach Name, E-Mail-Adresse oder Telefonnummer.
+      en: Searches contacts in the CRM by name, e-mail address or phone number.
+    via: tools
+    effect: read
+    retry: safe
+    input_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - q
+      properties:
+        q:
+          type: string
+          minLength: 1
+          maxLength: 200
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+    output_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - count
+        - contacts
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        contacts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - id
+              - name
+              - account_id
+              - account_name
+              - email
+              - phone
+            properties:
+              id:
+                type: string
+                pattern: ^[0-9a-f]{17}$(?![\s\S])
+              name:
+                type: string
+              account_id:
+                type:
+                  - string
+                  - 'null'
+                pattern: ^[0-9a-f]{17}$(?![\s\S])
+              account_name:
+                type:
+                  - string
+                  - 'null'
+              email:
+                type:
+                  - string
+                  - 'null'
+              phone:
+                type:
+                  - string
+                  - 'null'
+          maxItems: 50
+    data_class_max: personal
+    rights_check: server
+  - name: list_activities
+    version: 1
+    title:
+      de: Aktivitäten einer Firma
+      en: List account activities
+    description:
+      de: Notizen, Anrufe, Termine, Aufgaben und E-Mails einer Firma, die neuesten zuerst.
+      en: Notes, calls, meetings, tasks and e-mails of one account, newest first.
+    via: tools
+    effect: read
+    retry: safe
+    input_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - account_id
+      properties:
+        account_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+    output_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - type
+              - id
+              - title
+              - date
+              - by
+            properties:
+              type:
+                enum:
+                  - note
+                  - call
+                  - meeting
+                  - task
+                  - email
+              id:
+                type: string
+                pattern: ^[0-9a-f]{17}$(?![\s\S])
+              title:
+                type: string
+              date:
+                type:
+                  - string
+                  - 'null'
+                maxLength: 32
+              by:
+                type:
+                  - string
+                  - 'null'
+          maxItems: 50
+    data_class_max: personal
+    resource:
+      type: account
+      id_field: account_id
+    rights_check: server
+  - name: list_opportunities
+    version: 1
+    title:
+      de: Verkaufschancen auflisten
+      en: List opportunities
+    description:
+      de: Verkaufschancen, auf Wunsch einer Firma; ohne Angabe nur offene.
+      en: Opportunities, optionally of one account; open ones only unless asked otherwise.
+    via: tools
+    effect: read
+    retry: safe
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        account_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+        open_only:
+          type: boolean
+          default: true
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+    output_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - count
+        - opportunities
+      properties:
+        count:
+          type: integer
+          minimum: 0
+        opportunities:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - id
+              - name
+              - account_id
+              - stage
+              - amount
+              - currency
+              - close_date
+            properties:
+              id:
+                type: string
+                pattern: ^[0-9a-f]{17}$(?![\s\S])
+              name:
+                type: string
+              account_id:
+                type:
+                  - string
+                  - 'null'
+                pattern: ^[0-9a-f]{17}$(?![\s\S])
+              stage:
+                type:
+                  - string
+                  - 'null'
+              amount:
+                type:
+                  - number
+                  - 'null'
+              currency:
+                type:
+                  - string
+                  - 'null'
+              close_date:
+                type:
+                  - string
+                  - 'null'
+                maxLength: 32
+          maxItems: 50
+    data_class_max: personal
+    rights_check: server
+  - name: add_note
+    version: 1
+    title:
+      de: Notiz anlegen
+      en: Add note
+    description:
+      de: Legt eine Notiz im Verlauf einer Firma, eines Kontakts, einer Verkaufschance oder eines Falls
+        an.
+      en: Adds a note to the stream of an account, contact, opportunity or case.
+    via: tools
+    effect: write
+    retry: at_most_once
+    input_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - parent_type
+        - parent_id
+        - text
+      properties:
+        parent_type:
+          enum:
+            - Account
+            - Contact
+            - Opportunity
+            - Case
+        parent_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+        text:
+          type: string
+          minLength: 1
+          maxLength: 5000
+    output_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - parent_type
+        - parent_id
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+        parent_type:
+          enum:
+            - Account
+            - Contact
+            - Opportunity
+            - Case
+        parent_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+    data_class_max: personal
+    resource:
+      type: note
+    rights_check: server
+  - name: log_call
+    version: 1
+    title:
+      de: Anruf erfassen
+      en: Log call
+    description:
+      de: Erfasst einen Anruf bei einer Firma. Ein Anruf in der Vergangenheit gilt als geführt, einer
+        in der Zukunft als geplant.
+      en: Logs a call with an account. A call in the past is recorded as held, one in the future as planned.
+    via: tools
+    effect: write
+    retry: at_most_once
+    input_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - account_id
+        - subject
+        - date_start
+      properties:
+        account_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+        subject:
+          type: string
+          minLength: 1
+          maxLength: 200
+        description:
+          type: string
+          maxLength: 5000
+        date_start:
+          type: string
+          format: date-time
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,6})?)?(Z|z|[+-][0-9]{2}:[0-9]{2})$(?![\s\S])
+        duration_minutes:
+          type: integer
+          minimum: 1
+          maximum: 600
+          default: 15
+        direction:
+          enum:
+            - Inbound
+            - Outbound
+          default: Outbound
+    output_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+    data_class_max: personal
+    resource:
+      type: call
+    rights_check: server
+  - name: create_task
+    version: 1
+    title:
+      de: Aufgabe anlegen
+      en: Create task
+    description:
+      de: Legt eine Aufgabe zu einer Firma, einem Kontakt, einer Verkaufschance oder einem Fall an.
+      en: Creates a task for an account, contact, opportunity or case.
+    via: tools
+    effect: write
+    retry: at_most_once
+    input_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - parent_type
+        - parent_id
+        - name
+      properties:
+        parent_type:
+          enum:
+            - Account
+            - Contact
+            - Opportunity
+            - Case
+        parent_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        due_date:
+          type: string
+          format: date
+          pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$(?![\s\S])
+        description:
+          type: string
+          maxLength: 5000
+    output_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+    data_class_max: personal
+    resource:
+      type: task
+    rights_check: server
+  - name: describe_access
+    version: 1
+    title:
+      de: Eigene Rechte anzeigen
+      en: Describe own access
+    description:
+      de: 'Eigene Rechte im CRM je Art von Datensatz: lesen, ändern, löschen. Nur Rechte, keine Inhalte.'
+      en: 'Own rights in the CRM per kind of record: read, write, delete. Rights only, no content.'
+    via: tools
+    effect: read
+    retry: safe
+    input_schema:
+      type: object
+      additionalProperties: false
+      properties: {}
+    output_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - scopes
+        - as_of
+      properties:
+        scopes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - resource_type
+              - ids_or_pattern
+              - rights
+            properties:
+              resource_type:
+                enum:
+                  - account
+                  - contact
+                  - opportunity
+                  - case
+                  - note
+                  - call
+                  - task
+              ids_or_pattern:
+                oneOf:
+                  - type: string
+                    maxLength: 32
+                  - type: array
+                    items:
+                      type: string
+              rights:
+                type: array
+                uniqueItems: true
+                items:
+                  enum:
+                    - read
+                    - write
+                    - delete
+        as_of:
+          type: string
+          format: date-time
+    data_class_max: internal
+    rights_check: server
+  - name: check_access
+    version: 1
+    title:
+      de: Rechte prüfen
+      en: Check access
+    description:
+      de: 'Prüft ein Recht auf bis zu 100 Datensätzen: erlaubt oder nicht, je Datensatz in der gefragten
+        Reihenfolge. Keine Inhalte.'
+      en: 'Checks one right on up to 100 records: allowed or not, per record in the asked order. No content.'
+    via: tools
+    effect: check
+    retry: safe
+    input_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - resources
+        - right
+      properties:
+        resources:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - type
+              - id
+            properties:
+              type:
+                enum:
+                  - account
+                  - contact
+                  - opportunity
+                  - case
+                  - note
+                  - call
+                  - task
+              id:
+                type: string
+                pattern: ^[0-9a-f]{17}$(?![\s\S])
+        right:
+          enum:
+            - read
+            - write
+            - delete
+    output_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - results
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+              - type
+              - id
+              - allowed
+            properties:
+              type:
+                enum:
+                  - account
+                  - contact
+                  - opportunity
+                  - case
+                  - note
+                  - call
+                  - task
+              id:
+                type: string
+                pattern: ^[0-9a-f]{17}$(?![\s\S])
+              allowed:
+                type: boolean
+          maxItems: 100
+    data_class_max: internal
+    resource:
+      type: crm_record
+      id_field: resources
+    rights_check: server
+events:
+  - name: account.created
+    version: 1
+    title:
+      de: Firma angelegt
+      en: Account created
+    payload_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - account_id
+      properties:
+        account_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+    data_class_max: internal
+  - name: opportunity.won
+    version: 1
+    title:
+      de: Verkaufschance gewonnen
+      en: Opportunity won
+    payload_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - opportunity_id
+        - account_id
+      properties:
+        opportunity_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+        account_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+    data_class_max: internal
+  - name: case.created
+    version: 1
+    title:
+      de: Fall angelegt
+      en: Case created
+    payload_schema:
+      type: object
+      additionalProperties: false
+      required:
+        - case_id
+      properties:
+        case_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+        account_id:
+          type: string
+          pattern: ^[0-9a-f]{17}$(?![\s\S])
+    data_class_max: internal
