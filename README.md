@@ -123,6 +123,50 @@ refuses). Answers carry `Cache-Control: no-store`; refusals are
 the certificate at start, and a changed `generation` serves the renewed
 certificate to new connections without a restart.
 
+## Meine Aufgaben
+
+papaia's list "Meine Aufgaben" (the overview of Mein Bereich, and Studio and Flow
+once they collect from add-ons) reads the person's open CRM tasks from two routes
+on the MCP port, in the form of the kit's task contract (`contract/tasks.md`,
+`papaia.task-item/1`):
+
+| Route | Answer |
+|---|---|
+| `GET /api/v1/me/tasks` | `{"format": "papaia.task-item/1", "tasks": [...]}`, at most 2000 items |
+| `GET /api/v1/me/tasks/summary` | `{"open", "overdue", "revision"}`; `revision` changes whenever the list changes |
+
+A task is listed while its status is neither Completed nor Canceled (Not
+Started, Started and Deferred are open) and it is assigned to the person
+(EspoCRM's filter "only my": the assigned user, or one of the assigned users
+where the entity has several). Calls and meetings are not tasks. EspoCRM is
+read with the person's own token, so its rights decide. Each item carries:
+
+| Field | Value |
+|---|---|
+| `id`, `source`, `kind` | `espocrm:task:<id>`, `espocrm`, `crm_task` |
+| `title` | the task's name, one line, at most 200 characters, the same in German and English |
+| `due_at` | `dateEnd` (UTC); for an all-day task the start of `dateEndDate` in UTC |
+| `created_at` | `createdAt` (UTC) |
+| `subject` | the name of the parent record (account, contact, ...), name only |
+| `href` | `/`, the CRM's start page: EspoCRM opens a record only by a URL fragment (`/#Task/view/<id>`), which an item's `href` cannot carry |
+| `ref` | `{"task_id": "<id>"}` |
+
+`overdue` counts the tasks whose due time has passed, an all-day task from the
+day after its due date on. Both routes answer within 4 s (the collector waits 5 s)
+or with `502 unreachable`.
+
+**Who may call.** The same check chain as a tool call, for a person with a
+module role and the effect `read` (service accounts are refused), and only the
+clients in `TASK_CLIENTS` (default `papaia-me`, which needs the pairing
+`papaia-me` -> `mcp-espocrm` with the effect `r`). The task contract allows a
+client that reads these routes no other route of the audience: a task client
+other than `papaia-me` gets 403 on `/mcp` (every message) and on the personal
+area, and `papaia-me` may call no tool but `describe_access`, which Mein Bereich
+shows under "My connections". Every request writes one audit row (`list_tasks`,
+`list_tasks_summary`). The add-on declares the two routes in a catalog entry of
+their own (`kind: rest`, address on the MCP port without `/mcp`), so the kit's
+collector finds them.
+
 ## Errors and audit
 
 Every refused or failed tool call is a JSON-RPC error whose `data` is the
@@ -131,9 +175,10 @@ kit's `error.v1` envelope (`PK-ACCESS-001`, `PK-INPUT-001`,
 the chain refuses gets HTTP 401 or 403 with `application/problem+json`.
 
 Audit rows (`papaia.audit/1`) are written for every write, every call under a
-service account, every refusal, every request of the personal area and every
-language change (below). Rows carry identifiers only. Tokens, arguments, search
-texts and record content never reach a log line, an audit row or an error.
+service account, every refusal, every request of the personal area and the task
+routes, and every language change (below). Rows carry identifiers only. Tokens,
+arguments, search texts and record content never reach a log line, an audit row
+or an error.
 
 Each row goes two ways:
 
@@ -219,6 +264,7 @@ All settings are environment variables (or `src/.env`); see
 | `MCP_MAX_BODY_BYTES` | `1048576` | largest request body |
 | `ME_TLS_DIR` | unset | folder with `tls.crt`, `tls.key` and `generation`; unset: no personal area |
 | `ME_PORT` | `8443` | TLS port of the personal area; must differ from `MCP_PORT` |
+| `TASK_CLIENTS` | `papaia-me` | clients that may read the task routes, comma-separated |
 | `LOG_LEVEL` | `INFO` | |
 
 **Allow list.** The papaia core writes
@@ -282,7 +328,8 @@ src/
   auth/                    # check chain wiring, audit rows, refusal memory
   espocrm/                 # REST client and the operations' field mapping
   mcp_app/                 # FastMCP app, middleware, tools, declaration, errors,
-                           # personal area (personal.py), language (language.py)
+                           # personal area (personal.py), task routes (tasks.py),
+                           # language (language.py)
 tests/
 ```
 

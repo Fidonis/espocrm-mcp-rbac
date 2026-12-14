@@ -29,6 +29,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   persons, for the client `papaia-me` only, one audit row per request; the
   export needs a sign-in at most 300 s old. The certificate of the platform PKI
   is renewed without a restart.
+- Task routes for "Meine Aufgaben" (papaia-kit `contract/tasks.md`) on the
+  MCP port (#5): `GET /api/v1/me/tasks` lists the open EspoCRM tasks assigned
+  to the calling person (status neither Completed nor Canceled) as
+  `papaia.task-item/1` items (`source: espocrm`, `kind: crm_task`), read with
+  the person's own token; `GET /api/v1/me/tasks/summary` answers `open`,
+  `overdue` and `revision`. Persons with a module role only, for the clients
+  in `TASK_CLIENTS` (default `papaia-me`); one audit row per request. A task
+  client other than `papaia-me` gets 403 on the tool route and the personal
+  area, and `papaia-me` may call no tool but `describe_access`.
 - Container image (non-root uid 10001, read-only root file system), `/health`.
 - Audit rows are delivered to `papaia-audit` through the kit's outbox
   (`FileAuditWriter`, `AUDIT_OUTBOX_FILE`) over mutual TLS with the source

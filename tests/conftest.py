@@ -11,6 +11,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -172,8 +173,20 @@ def write_allowlist(folder: Path, data: dict[str, Any]) -> None:
 
 @pytest.fixture
 async def harness(tmp_path: Path, keys: Keys) -> AsyncIterator[Harness]:
-    settings = settings_for(tmp_path)
-    write_allowlist(Path(settings.azp_allowlist_dir), ALLOWLIST)
+    async with open_harness(tmp_path, keys) as opened:
+        yield opened
+
+
+@asynccontextmanager
+async def open_harness(
+    tmp_path: Path,
+    keys: Keys,
+    allowlist: dict[str, Any] | None = None,
+    **overrides: Any,
+) -> AsyncIterator[Harness]:
+    """The app with its settings changed by ``overrides`` and its own allow list."""
+    settings = settings_for(tmp_path, **overrides)
+    write_allowlist(Path(settings.azp_allowlist_dir), allowlist or ALLOWLIST)
     audit: list[dict[str, Any]] = []
     fetches: list[int] = []
 

@@ -20,6 +20,7 @@ from .errors import EnvelopeMiddleware
 from .language import LanguageSync, PreferencesReader, build_reader
 from .middleware import AuthzMiddleware
 from .personal import PersonalArea
+from .tasks import TaskRoutes, TaskRoutesMiddleware
 from .tools import Runner, register_tools
 
 logger = logging.getLogger(__name__)
@@ -56,7 +57,8 @@ def create_app(
     espocrm_transport: httpx.AsyncBaseTransport | None = None,
     prefs_reader: PreferencesReader | None = None,
 ) -> Starlette:
-    """Build the ASGI app: MCP route behind the check chain, plus /health and /healthz.
+    """Build the ASGI app: MCP route behind the check chain, the task routes of
+    "Meine Aufgaben", plus /health and /healthz.
 
     ``app.state.personal_area`` holds the personal area's app, which ``main`` serves
     on its own TLS port while ``ME_TLS_DIR`` is set. ``app.state.audit`` is the
@@ -129,7 +131,22 @@ def create_app(
     )
     app.add_route("/health", _health, methods=["GET"])
     app.add_route("/healthz", _health, methods=["GET"])
-    app.add_middleware(AuthzMiddleware, authz=authz, max_body_bytes=settings.mcp_max_body_bytes)
+    app.add_middleware(
+        AuthzMiddleware,
+        authz=authz,
+        max_body_bytes=settings.mcp_max_body_bytes,
+        task_clients=settings.task_client_set,
+        audit=sink,
+        writer=settings.audit_writer,
+    )
+    # The task routes of "Meine Aufgaben" on the same port, outside the MCP check:
+    # plain REST reads with the same chain, audit sink and refusal memory.
+    app.add_middleware(
+        TaskRoutesMiddleware,
+        tasks=TaskRoutes(
+            settings, authz=authz, audit=sink, refusals=refusals, transport=espocrm_transport
+        ),
+    )
     # The personal area: its own app on its own TLS port (main.py), with the same
     # chain, audit sink and refusal memory as the tools.
     app.state.personal_area = PersonalArea(
