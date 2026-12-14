@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,8 @@ from pydantic import AliasChoices, Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _SRC_DIR = Path(__file__).resolve().parent
+# A client (azp) name as the platform's naming register spells it.
+_CLIENT_NAME = re.compile(r"[a-z][a-z0-9_-]{0,62}")
 
 
 class Settings(BaseSettings):
@@ -82,6 +85,11 @@ class Settings(BaseSettings):
     me_tls_dir: str | None = None
     me_port: int = Field(default=8443, ge=1024, le=65535)
 
+    # Task routes for "Meine Aufgaben" (GET /api/v1/me/tasks and /summary on the MCP
+    # port): the clients that may read them, comma-separated. A client named here
+    # other than papaia-me may read no other route of the audience.
+    task_clients: str = "papaia-me"
+
     # Logging
     log_level: str = "INFO"
 
@@ -109,6 +117,14 @@ class Settings(BaseSettings):
             )
         return self
 
+    @field_validator("task_clients")
+    @classmethod
+    def _client_names(cls, value: str) -> str:
+        for name in (part.strip() for part in value.split(",")):
+            if name and not _CLIENT_NAME.fullmatch(name):
+                raise ValueError("TASK_CLIENTS must list client names, comma-separated")
+        return value
+
     @model_validator(mode="after")
     def _ports_differ(self) -> Settings:
         if self.me_tls_dir is not None and self.me_port == self.mcp_port:
@@ -121,6 +137,11 @@ class Settings(BaseSettings):
         if not isinstance(data, dict):
             raise ValueError("AUTHZ_UPSTREAM_ORIGINS must be a JSON object")
         return {str(k): list(v) for k, v in data.items()}
+
+    @property
+    def task_client_set(self) -> frozenset[str]:
+        """``TASK_CLIENTS`` as a set of client names."""
+        return frozenset(part.strip() for part in self.task_clients.split(",") if part.strip())
 
     @property
     def allowlist_file(self) -> Path:
