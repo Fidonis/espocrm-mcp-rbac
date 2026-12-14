@@ -59,6 +59,9 @@ class EspoClient:
     async def post(self, path: str, body: dict[str, Any]) -> Any:
         return await self._send("POST", path, json=body)
 
+    async def put(self, path: str, body: dict[str, Any]) -> Any:
+        return await self._send("PUT", path, json=body)
+
     async def _send(
         self,
         method: str,

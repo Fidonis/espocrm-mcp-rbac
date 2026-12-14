@@ -70,6 +70,7 @@ from config import Settings
 from espocrm.client import EspoClient, UnknownUserError, espocrm_client
 
 from .errors import ACCESS, INTERNAL, UPSTREAM, EnvelopeError
+from .language import LanguageSync
 
 logger = logging.getLogger(__name__)
 
@@ -529,6 +530,7 @@ class PersonalArea:
         refusals: RefusalCache,
         transport: httpx.AsyncBaseTransport | None = None,
         clock: Callable[[], float] = time.time,
+        language: LanguageSync | None = None,
     ) -> None:
         self._settings = settings
         self._authz = authz
@@ -536,6 +538,7 @@ class PersonalArea:
         self._refusals = refusals
         self._transport = transport
         self._clock = clock
+        self._language = language
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "lifespan":
@@ -582,19 +585,19 @@ class PersonalArea:
         try:
             body = await self._run(operation, principal, token)
         except RefusedError as refused:
-            self._record(principal, operation, "denied", refused.audit_code, data_class)
+            await self._record(principal, operation, "denied", refused.audit_code, data_class)
             return _problem(refused.status, refused.code, **refused.extra)
         except EnvelopeError as exc:
             if exc.code == ACCESS:
-                self._record(principal, operation, "denied", ACCESS, data_class)
+                await self._record(principal, operation, "denied", ACCESS, data_class)
                 return _problem(403, "forbidden")
-            self._record(principal, operation, "error", exc.code, data_class)
+            await self._record(principal, operation, "error", exc.code, data_class)
             return _problem(502, "unreachable")
         except Exception as exc:
             logger.error("Personal area failed: %s (%s)", exc.__class__.__name__, operation)
-            self._record(principal, operation, "error", INTERNAL, data_class)
+            await self._record(principal, operation, "error", INTERNAL, data_class)
             return _problem(500, "internal_error")
-        self._record(principal, operation, "allowed", None, data_class)
+        await self._record(principal, operation, "allowed", None, data_class)
         return JSONResponse(body, headers=_NO_STORE)
 
     async def _run(self, operation: str, principal: Principal, token: str) -> dict[str, Any]:
@@ -606,6 +609,9 @@ class PersonalArea:
             self._step_up(principal)
         if self._refusals.refused(principal.sub):
             raise RefusedError(403, "forbidden", ACCESS)
+        if self._language is not None:
+            # In the background; never delays or fails the answer to Mein Bereich.
+            self._language.schedule(principal, token)
 
         def unknown_user() -> None:
             self._refusals.remember(principal.sub)
@@ -634,7 +640,7 @@ class PersonalArea:
         if age is None or not -CLOCK_LEEWAY <= age <= STEP_UP_MAX_AGE:
             raise RefusedError(403, "step_up_required", ACCESS, max_age=STEP_UP_MAX_AGE)
 
-    def _record(
+    async def _record(
         self,
         principal: Principal,
         operation: str,
@@ -642,18 +648,18 @@ class PersonalArea:
         error_code: str | None,
         data_class: str,
     ) -> None:
-        self._audit(
-            operation_row(
-                principal,
-                writer=self._settings.audit_writer,
-                catalog_id=CATALOG_ID,
-                operation=operation,
-                effect="read",
-                result=result,
-                data_class=data_class,
-                error_code=error_code,
-            )
+        row = operation_row(
+            principal,
+            writer=self._settings.audit_writer,
+            catalog_id=CATALOG_ID,
+            operation=operation,
+            effect="read",
+            result=result,
+            data_class=data_class,
+            error_code=error_code,
         )
+        # The outbox commits with a synchronous write; kept off the event loop.
+        await anyio.to_thread.run_sync(self._audit, row)
 
 
 # ---------------------------------------------------------------------------

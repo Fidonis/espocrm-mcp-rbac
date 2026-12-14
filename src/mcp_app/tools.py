@@ -19,6 +19,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
+import anyio.to_thread
 import httpx
 from fastmcp import FastMCP
 from fastmcp.server.dependencies import get_http_request
@@ -33,6 +34,7 @@ from espocrm.client import EspoClient, espocrm_client
 
 from . import access
 from .errors import ACCESS, INTERNAL, EnvelopeError
+from .language import LanguageSync
 from .middleware import STATE_PRINCIPAL, STATE_TOKEN
 from .operations import OPERATIONS, Operation, declared_tool
 
@@ -53,11 +55,13 @@ class Runner:
         audit: AuditSink,
         refusals: RefusalCache,
         transport: httpx.AsyncBaseTransport | None = None,
+        language: LanguageSync | None = None,
     ) -> None:
         self._settings = settings
         self._audit = audit
         self._refusals = refusals
         self._transport = transport
+        self._language = language
 
     async def run(
         self,
@@ -69,8 +73,11 @@ class Runner:
         operation = OPERATIONS[name]
         principal, token = _caller()
         if self._refusals.refused(principal.sub):
-            self._record(operation, principal, "denied", ACCESS, object_ref)
+            await self._record(operation, principal, "denied", ACCESS, object_ref)
             raise EnvelopeError(ACCESS)
+        if self._language is not None:
+            # In the background; never delays or fails this call.
+            self._language.schedule(principal, token)
 
         def unknown_user() -> None:
             self._refusals.remember(principal.sub)
@@ -90,18 +97,18 @@ class Runner:
                 result = await action(client)
         except EnvelopeError as exc:
             outcome = "denied" if exc.code == ACCESS else "error"
-            self._record(operation, principal, outcome, exc.code, object_ref)
+            await self._record(operation, principal, outcome, exc.code, object_ref)
             raise
         except Exception:
-            self._record(operation, principal, "error", INTERNAL, object_ref)
+            await self._record(operation, principal, "error", INTERNAL, object_ref)
             raise
         created = result.get("id") if operation.effect is Effect.WRITE else None
         if object_ref is None and operation.resource_type and isinstance(created, str):
             object_ref = {"type": operation.resource_type, "id": created}
-        self._record(operation, principal, "allowed", None, object_ref)
+        await self._record(operation, principal, "allowed", None, object_ref)
         return result
 
-    def _record(
+    async def _record(
         self,
         operation: Operation,
         principal: Principal,
@@ -115,19 +122,19 @@ class Runner:
             or result == "denied"
         ):
             return
-        self._audit(
-            operation_row(
-                principal,
-                writer=self._settings.audit_writer,
-                catalog_id=CATALOG_ID,
-                operation=operation.name,
-                effect=operation.effect.value,
-                result=result,
-                data_class=operation.data_class_max,
-                error_code=error_code,
-                object_ref=object_ref,
-            )
+        row = operation_row(
+            principal,
+            writer=self._settings.audit_writer,
+            catalog_id=CATALOG_ID,
+            operation=operation.name,
+            effect=operation.effect.value,
+            result=result,
+            data_class=operation.data_class_max,
+            error_code=error_code,
+            object_ref=object_ref,
         )
+        # The outbox commits with a synchronous write; kept off the event loop.
+        await anyio.to_thread.run_sync(self._audit, row)
 
 
 def _caller() -> tuple[Principal, str]:

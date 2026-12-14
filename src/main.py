@@ -36,6 +36,9 @@ def main() -> None:
         settings.mcp_path,
     )
     app = create_app(settings)
+    if app.state.audit is not None:
+        # The one delivery loop of the outbox; a daemon thread like the listener.
+        app.state.audit.start()
     if settings.me_tls_dir is not None:
         # The personal area for Mein Bereich, TLS on its own port. A thread, so
         # that signals stay with the MCP server; the process ends with it.

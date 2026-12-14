@@ -201,7 +201,7 @@ def _authz(tmp_path: Path, keys: Keys, revocations: Any, rows: list[dict[str, An
         audience=AUDIENCE,
         issuer=ISSUER,
         trust="addon",
-        writer="espocrm/espocrm-mcp",
+        writer="mcp-espocrm/espocrm-mcp",
         upstream_origins={},
         allowlist=AllowListSource(tmp_path / "azp-allowlist.json"),
         jwks=lambda: keys.jwks,

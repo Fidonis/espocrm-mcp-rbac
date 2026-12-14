@@ -61,7 +61,12 @@ RUN apt-get update \
 # The server needs no root capabilities; USER names the ids as numbers so a
 # runtime can tell that the user is not root.
 RUN groupadd --system --gid 10001 app \
-    && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
+    && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app \
+    && install -d -m 0700 -o 10001 -g 10001 /var/lib/espocrm-mcp
+
+# Persistent state: the audit outbox lives below this folder on a volume, which
+# takes the folder's owner when it is first created.
+VOLUME ["/var/lib/espocrm-mcp"]
 
 WORKDIR /app
 

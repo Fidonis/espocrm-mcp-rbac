@@ -30,3 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   export needs a sign-in at most 300 s old. The certificate of the platform PKI
   is renewed without a restart.
 - Container image (non-root uid 10001, read-only root file system), `/health`.
+- Audit rows are delivered to `papaia-audit` through the kit's outbox
+  (`FileAuditWriter`, `AUDIT_OUTBOX_FILE`) over mutual TLS with the source
+  certificate in `AUDIT_CLIENT_DIR`; standard error (or `AUDIT_FILE`) keeps a
+  copy, and without the settings the server runs with the copy alone (#2).
+- The language of Mein Bereich is applied to the person's EspoCRM preferences
+  with the person's own token, opt-in with `PREFS_URL`; one audit row per
+  change (#3).
+
+### Changed
+
+- The default `AUDIT_WRITER` is `mcp-espocrm/espocrm-mcp`, the source name
+  `papaia-audit` takes from the certificate.
