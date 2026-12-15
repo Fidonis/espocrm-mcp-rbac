@@ -10,6 +10,10 @@ checked as that operation with its declared effect; every other message
 (``initialize``, ``tools/list``, notifications, a call of an undeclared tool)
 as a read named after its method. The body is then handed on unchanged.
 
+A client admitted to the task routes of "Meine Aufgaben" may read no other route
+of the audience (papaia-kit contract/tasks.md): after the chain, such a request is
+refused with 403 and an audit row (``tasks.mcp_refusal``).
+
 The person is taken from the verified token only. The raw token is kept in the
 request state for exactly one purpose: it is passed on, unchanged, to EspoCRM
 in ``X-Oidc-Token``. It is never logged.
@@ -23,15 +27,24 @@ import re
 from typing import Any
 
 import anyio.to_thread
-from papaia_kit.authz import CORRELATION_HEADER, ORIGIN_HEADER, AuthzDenied, Effect, bearer_token
+from papaia_kit.authz import (
+    CORRELATION_HEADER,
+    ORIGIN_HEADER,
+    AuditSink,
+    AuthzDenied,
+    Effect,
+    bearer_token,
+)
 from papaia_kit.correlation import MCP_META_KEY, is_valid_correlation_id
 from papaia_kit.errors import CONTENT_TYPE, build_envelope, normalize_correlation_id
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from auth.authz import ServerAuthz
+from auth.audit import operation_row
+from auth.authz import CATALOG_ID, ServerAuthz
 
-from .errors import INPUT, INTERNAL, STATE_CORRELATION_ID
+from .errors import ACCESS, INPUT, INTERNAL, STATE_CORRELATION_ID
 from .operations import OPERATIONS
+from .tasks import mcp_refusal
 
 logger = logging.getLogger(__name__)
 
@@ -71,10 +84,22 @@ def operation_of(message: Any) -> tuple[str, Effect, str | None]:
 
 
 class AuthzMiddleware:
-    def __init__(self, app: ASGIApp, *, authz: ServerAuthz, max_body_bytes: int) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        *,
+        authz: ServerAuthz,
+        max_body_bytes: int,
+        task_clients: frozenset[str] = frozenset(),
+        audit: AuditSink | None = None,
+        writer: str = "",
+    ) -> None:
         self.app = app
         self._authz = authz
         self._max_body = max_body_bytes
+        self._task_clients = task_clients
+        self._audit = audit
+        self._writer = writer
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -126,6 +151,27 @@ class AuthzMiddleware:
             logger.error("Unexpected error in the check chain: %s", exc.__class__.__name__)
             envelope = build_envelope(
                 INTERNAL, correlation_id=normalize_correlation_id(correlation_id), lang="en"
+            )
+            await _respond(send, envelope.status, envelope.to_dict())
+            return
+
+        if mcp_refusal(principal.azp, operation, self._task_clients):
+            logger.info("Request refused: task client on the tool route (%s)", operation)
+            if self._audit is not None:
+                row = operation_row(
+                    principal,
+                    writer=self._writer,
+                    catalog_id=CATALOG_ID,
+                    operation=operation,
+                    effect=effect.value,
+                    result="denied",
+                    error_code=ACCESS,
+                )
+                # The outbox commits with a synchronous write; kept off the event loop.
+                await anyio.to_thread.run_sync(self._audit, row)
+            # 403 as the chain answers a refused client (contract/tasks.md).
+            envelope = build_envelope(
+                ACCESS, correlation_id=principal.correlation_id, lang="en", status=403
             )
             await _respond(send, envelope.status, envelope.to_dict())
             return

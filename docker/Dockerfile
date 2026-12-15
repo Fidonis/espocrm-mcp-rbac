@@ -61,7 +61,12 @@ RUN apt-get update \
 # The server needs no root capabilities; USER names the ids as numbers so a
 # runtime can tell that the user is not root.
 RUN groupadd --system --gid 10001 app \
-    && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app
+    && useradd --system --uid 10001 --gid app --home-dir /app --shell /usr/sbin/nologin app \
+    && install -d -m 0700 -o 10001 -g 10001 /var/lib/espocrm-mcp
+
+# Persistent state: the audit outbox lives below this folder on a volume, which
+# takes the folder's owner when it is first created.
+VOLUME ["/var/lib/espocrm-mcp"]
 
 WORKDIR /app
 
@@ -80,7 +85,9 @@ LABEL org.opencontainers.image.title="espocrm-mcp-rbac" \
       org.opencontainers.image.licenses="MIT" \
       org.opencontainers.image.vendor="Fidonis"
 
-EXPOSE 8000
+# 8000: MCP (behind the check chain); 8443: the personal area for Mein Bereich (TLS,
+# only while ME_TLS_DIR is set).
+EXPOSE 8000 8443
 
 # /health needs no token. sh -c lets the check read MCP_PORT at runtime.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
