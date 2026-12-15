@@ -12,7 +12,6 @@ dependency change with:
 
 `papaia-kit` is vendored under `vendor/papaia-kit/` (MIT, Fidonis GmbH).
 
-Installed 3 packages in 5ms
 | Name                      | Version    | License                                       | URL                                                                                |
 |---------------------------|------------|-----------------------------------------------|------------------------------------------------------------------------------------|
 | Jinja2                    | 3.1.6      | BSD License                                   | https://github.com/pallets/jinja/                                                  |
@@ -58,7 +57,7 @@ Installed 3 packages in 5ms
 | openapi-pydantic          | 0.6.0      | MIT; MIT License                              | https://github.com/mike-oakley/openapi-pydantic                                    |
 | opentelemetry-api         | 1.46.1     | Apache-2.0                                    | https://github.com/open-telemetry/opentelemetry-python/tree/main/opentelemetry-api |
 | packaging                 | 26.4       | Apache-2.0 OR BSD-2-Clause                    | https://github.com/pypa/packaging                                                  |
-| papaia-kit                | 0.3.1      | MIT                                           | UNKNOWN                                                                            |
+| papaia-kit                | 0.4.0      | MIT                                           | UNKNOWN                                                                            |
 | pathable                  | 0.6.0      | Apache Software License; Apache-2.0           | https://github.com/p1c2u/pathable                                                  |
 | platformdirs              | 4.14.10    | MIT                                           | https://github.com/tox-dev/platformdirs                                            |
 | py-key-value-aio          | 0.5.0      | Apache-2.0                                    | UNKNOWN                                                                            |
