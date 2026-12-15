@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-16
+
+The first release with an image: the image of 0.1.0 was never published,
+because its build failed.
+
+### Security
+
+- The image raises `login.defs` and `passwd` to exactly 1:4.17.5-0+deb13u1
+  (CVE-2026-150246). The Debian archive no longer carries the version 0.1.0
+  pinned, so its image could not be built.
+
+### Added
+
+- CI builds the image for both platforms without a layer cache and starts it.
+
 ## [0.1.0] - 2026-12-15
 
 First release.
@@ -59,5 +74,6 @@ First release.
   change (#3). It has no effect yet: the name register of the kit grants
   `mcp-espocrm` no token exchange.
 
-[Unreleased]: https://github.com/Fidonis/espocrm-mcp-rbac/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/Fidonis/espocrm-mcp-rbac/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/Fidonis/espocrm-mcp-rbac/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Fidonis/espocrm-mcp-rbac/releases/tag/v0.1.0
