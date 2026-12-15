@@ -36,3 +36,47 @@ jobs:
         run: uv run mypy . ../tests
       - name: Tests
         run: uv run pytest -q
+
+  image:
+    name: Image build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # Without the layer cache of the release workflow: the Debian archive drops a
+      # pinned version once a newer one replaces it, and only a fresh build shows that.
+      - name: Build for both platforms
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: false
+      - name: Load the image of this platform
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile
+          load: true
+          tags: image-under-test
+      - name: Start it read-only and ask for its health
+        run: |
+          docker run -d --name server --read-only --tmpfs /tmp --cap-drop ALL \
+            -e OIDC_ISSUER=https://login.example.org/realms/papaia \
+            -e OIDC_JWKS_URL=https://login.example.org/realms/papaia/certs \
+            -e ESPOCRM_URL=http://espocrm:8080 \
+            -e ESPOCRM_PUBLIC_URL=https://crm.example.org \
+            -e AUTHZ_REVOCATIONS_DISABLED=true \
+            -v "$PWD/docker/azp-allowlist.example.json:/run/papaia/azp/azp-allowlist.json:ro" \
+            image-under-test
+          for _ in $(seq 1 20); do
+            docker exec server python -c \
+              "import urllib.request as u; print(u.urlopen('http://localhost:8000/healthz').read())" \
+              && exit 0
+            sleep 2
+          done
+          docker logs server
+          exit 1
