@@ -158,17 +158,17 @@ class AuthzMiddleware:
         if mcp_refusal(principal.azp, operation, self._task_clients):
             logger.info("Request refused: task client on the tool route (%s)", operation)
             if self._audit is not None:
-                self._audit(
-                    operation_row(
-                        principal,
-                        writer=self._writer,
-                        catalog_id=CATALOG_ID,
-                        operation=operation,
-                        effect=effect.value,
-                        result="denied",
-                        error_code=ACCESS,
-                    )
+                row = operation_row(
+                    principal,
+                    writer=self._writer,
+                    catalog_id=CATALOG_ID,
+                    operation=operation,
+                    effect=effect.value,
+                    result="denied",
+                    error_code=ACCESS,
                 )
+                # The outbox commits with a synchronous write; kept off the event loop.
+                await anyio.to_thread.run_sync(self._audit, row)
             # 403 as the chain answers a refused client (contract/tasks.md).
             envelope = build_envelope(
                 ACCESS, correlation_id=principal.correlation_id, lang="en", status=403

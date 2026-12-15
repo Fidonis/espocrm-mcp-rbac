@@ -27,6 +27,9 @@ services:
     volumes:
       - ./azp:/run/papaia/azp:ro
       - ./revocations:/run/papaia/revocations:ro
+      # Audit outbox (AUDIT_OUTBOX_FILE=/var/lib/espocrm-mcp/audit/outbox.sqlite3);
+      # a named volume takes the owner of the image's folder (uid 10001).
+      - espocrm-mcp-state:/var/lib/espocrm-mcp
     healthcheck:
       test:
         - CMD
@@ -37,3 +40,6 @@ services:
       timeout: 5s
       retries: 3
       start_period: 10s
+
+volumes:
+  espocrm-mcp-state:

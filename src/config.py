@@ -46,7 +46,7 @@ class Settings(BaseSettings):
     # replaced by rename and read again whenever it changes.
     azp_allowlist_dir: str = "/run/papaia/azp"
     # Writer name of this server's papaia.audit/1 rows.
-    audit_writer: str = "espocrm/espocrm-mcp"
+    audit_writer: str = "mcp-espocrm/espocrm-mcp"
     # Upstream origins of the chain holder as published in the platform
     # catalog, as JSON, e.g. {"papaia-data": ["papaia-studio-gateway"]}.
     authz_upstream_origins: str = "{}"
@@ -58,8 +58,33 @@ class Settings(BaseSettings):
     authz_revocations_disabled: bool = False
 
     # Audit rows (papaia.audit/1): one JSON document per line, appended to this
-    # file; unset writes them to standard error.
+    # file; unset writes them to standard error. This copy is always written.
     audit_file: str | None = None
+    # Delivery to papaia-audit (contract/audit.md of the kit): the kit's outbox in
+    # a SQLite file on a persistent volume, sent over mutual TLS with the source
+    # certificate the core issues into its client folder (client.crt, client.key,
+    # ca.crt). Both unset: the rows reach the copy above only, with one warning.
+    audit_outbox_file: str | None = None
+    audit_client_dir: str | None = None
+    audit_ingest_url: str = "https://papaia-audit:8443/v1/ingest"
+    # The source named in the client certificate; papaia-audit accepts a row only
+    # when its writer is this source or starts with "<source>/".
+    audit_source: str = "mcp-espocrm"
+
+    # Language of Mein Bereich (prefs) applied to the person's EspoCRM
+    # preferences. Unset PREFS_URL: off. The person's token is exchanged for the
+    # audience papaia-prefs with the kit's exchange client.
+    prefs_url: str | None = None
+    # Token endpoint of the realm; unset: derived from OIDC_JWKS_URL.
+    prefs_token_endpoint: str | None = None
+    prefs_client_id: str = "mcp-espocrm"
+    # File holding the client secret of PREFS_CLIENT_ID (never the secret itself
+    # in the environment).
+    prefs_client_secret_file: str | None = None
+    prefs_timeout: float = Field(default=5.0, gt=0, le=30)
+    # Seconds after which a person's preferences are read again; the first call
+    # of a person in this process always reads them.
+    prefs_recheck_seconds: float = Field(default=3600.0, ge=0)
 
     # EspoCRM
     espocrm_url: str = "http://espocrm:8080"
@@ -94,7 +119,16 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     @field_validator(
-        "authz_revocations_file", "audit_file", "espocrm_public_url", "me_tls_dir", mode="before"
+        "authz_revocations_file",
+        "audit_file",
+        "audit_outbox_file",
+        "audit_client_dir",
+        "espocrm_public_url",
+        "me_tls_dir",
+        "prefs_url",
+        "prefs_token_endpoint",
+        "prefs_client_secret_file",
+        mode="before",
     )
     @classmethod
     def _empty_means_unset(cls, value: Any) -> Any:
@@ -103,7 +137,7 @@ class Settings(BaseSettings):
             return None
         return value
 
-    @field_validator("espocrm_url", "espocrm_public_url")
+    @field_validator("espocrm_url", "espocrm_public_url", "prefs_url")
     @classmethod
     def _no_trailing_slash(cls, value: str | None) -> str | None:
         return value.rstrip("/") if value else value
@@ -137,6 +171,14 @@ class Settings(BaseSettings):
         if not isinstance(data, dict):
             raise ValueError("AUTHZ_UPSTREAM_ORIGINS must be a JSON object")
         return {str(k): list(v) for k, v in data.items()}
+
+    @property
+    def token_endpoint(self) -> str:
+        """``PREFS_TOKEN_ENDPOINT``, or the realm's token endpoint next to its key set."""
+        if self.prefs_token_endpoint:
+            return self.prefs_token_endpoint
+        base, _, last = self.oidc_jwks_url.rstrip("/").rpartition("/")
+        return f"{base}/token" if last == "certs" else ""
 
     @property
     def task_client_set(self) -> frozenset[str]:

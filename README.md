@@ -175,10 +175,53 @@ kit's `error.v1` envelope (`PK-ACCESS-001`, `PK-INPUT-001`,
 the chain refuses gets HTTP 401 or 403 with `application/problem+json`.
 
 Audit rows (`papaia.audit/1`) are written for every write, every call under a
-service account, every refusal and every request of the personal area and the
-task routes, as JSON lines to `AUDIT_FILE` or standard
-error. Rows carry identifiers only. Tokens, arguments, search texts and record
-content never reach a log line, an audit row or an error.
+service account, every refusal, every request of the personal area and the task
+routes, and every language change (below). Rows carry identifiers only. Tokens,
+arguments, search texts and record content never reach a log line, an audit row
+or an error.
+
+Each row goes two ways:
+
+- **Delivery to `papaia-audit`** (contract `audit.md` of `papaia-kit`): the
+  kit's `FileAuditWriter` commits the row to an outbox in a SQLite file of its
+  own (`AUDIT_OUTBOX_FILE`, on a persistent volume) right after EspoCRM
+  answered, and one delivery thread sends the outbox in order to
+  `AUDIT_INGEST_URL` over mutual TLS with the source certificate the core
+  issues into its client folder (`AUDIT_CLIENT_DIR` with `client.crt`,
+  `client.key`, `ca.crt`; mount the folder, a renewed certificate is used
+  without a restart). Rows are deleted only after `papaia-audit` acknowledged
+  them; while it is unreachable the outbox grows and the server keeps working.
+  `papaia-audit` takes the source from the certificate and accepts only rows
+  whose writer is that source or starts with `<source>/`, so `AUDIT_WRITER`
+  must start with `AUDIT_SOURCE` (`mcp-espocrm`); otherwise delivery stays off.
+- **A copy** as JSON lines to `AUDIT_FILE` or standard error, always.
+
+Without `AUDIT_OUTBOX_FILE` and `AUDIT_CLIENT_DIR`, or when the outbox or the
+certificate cannot be used (for example a key the service user cannot read),
+the server runs with the copy alone and logs one warning at start.
+
+## Language of Mein Bereich
+
+With `PREFS_URL` set, the language a person chose in Mein Bereich is applied to
+their EspoCRM preferences (`Preferences.language`). On the first call of a
+person in the process (a tool or the personal area), and again after
+`PREFS_RECHECK_SECONDS`, the server exchanges the person's token for the
+audience `papaia-prefs` with the kit's exchange client (`PREFS_CLIENT_ID`,
+secret from `PREFS_CLIENT_SECRET_FILE`, realm token endpoint
+`PREFS_TOKEN_ENDPOINT`, by default derived from `OIDC_JWKS_URL`), reads
+`GET /api/v1/preferences/me` and compares the record's etag with the last one
+applied for the person. A changed `locale` sets `de_DE` (`de`) or `en_US`
+(`en`) with the person's own token, as every tool call does; `browser` sets
+nothing. One audit row (`apply_language`, field name only) is written per
+write. This runs in the background and never delays or fails the call that
+started it; a failure is logged by reason and retried in the next window.
+
+The tokens this server receives carry the calling client as `azp` (the chat
+relay, the workplace, Mein Bereich). `papaia-kit` 0.3.1 exchanges such a token
+only for a client that is itself a registered audience and may declare
+`papaia-prefs` as downstream; `mcp-espocrm` is not one yet. Until the kit's
+name register and the realm allow it, the server logs at start that the
+language is not applied and runs without it.
 
 EspoCRM blocks a client address after more than ten failed sign-ins within a
 minute. A subject that EspoCRM answered `401` for is therefore refused by this
@@ -200,8 +243,18 @@ All settings are environment variables (or `src/.env`); see
 | `AUTHZ_REVOCATIONS_FILE` | unset | revocation list of the platform |
 | `AUTHZ_REVOCATIONS_DISABLED` | `false` | local tests only, see below |
 | `AUTHZ_UPSTREAM_ORIGINS` | `{}` | JSON: browser origins per client |
-| `AUDIT_WRITER` | `espocrm/espocrm-mcp` | writer name of the audit rows |
-| `AUDIT_FILE` | unset (stderr) | file for the audit rows |
+| `AUDIT_WRITER` | `mcp-espocrm/espocrm-mcp` | writer name of the audit rows |
+| `AUDIT_FILE` | unset (stderr) | file for the copy of the audit rows |
+| `AUDIT_OUTBOX_FILE` | unset | absolute path of the outbox, e.g. `/var/lib/espocrm-mcp/audit/outbox.sqlite3` |
+| `AUDIT_CLIENT_DIR` | unset | folder with `client.crt`, `client.key`, `ca.crt` of the audit source |
+| `AUDIT_INGEST_URL` | `https://papaia-audit:8443/v1/ingest` | ingest of `papaia-audit` (https only) |
+| `AUDIT_SOURCE` | `mcp-espocrm` | source named in the client certificate |
+| `PREFS_URL` | unset (off) | `prefs` service, e.g. `http://prefs:8080` |
+| `PREFS_TOKEN_ENDPOINT` | derived from `OIDC_JWKS_URL` | token endpoint of the realm |
+| `PREFS_CLIENT_ID` | `mcp-espocrm` | client that exchanges the person's token |
+| `PREFS_CLIENT_SECRET_FILE` | unset | file holding that client's secret |
+| `PREFS_TIMEOUT` | `5` | seconds per exchange and prefs request |
+| `PREFS_RECHECK_SECONDS` | `3600` | seconds before a person's preferences are read again |
 | `ESPOCRM_URL` | `http://espocrm:8080` | EspoCRM inside the network |
 | `ESPOCRM_PUBLIC_URL` | unset | browser address, for the link of `get_account` |
 | `ESPOCRM_TOKEN_HEADER` | `X-Oidc-Token` | header EspoCRM reads the token from |
@@ -242,7 +295,8 @@ docker build -f docker/Dockerfile -t papaia-espocrm-mcp:0.1.0-dev .
 docker compose -f docker/docker-compose.yml up -d
 ```
 
-The image runs as uid 10001 and works with a read-only root file system.
+The image runs as uid 10001 and works with a read-only root file system; the
+audit outbox needs a volume at `/var/lib/espocrm-mcp`.
 `GET /health` (and `/healthz`) answer `{"status": "ok"}` without a token.
 
 ## Development
@@ -274,7 +328,8 @@ src/
   auth/                    # check chain wiring, audit rows, refusal memory
   espocrm/                 # REST client and the operations' field mapping
   mcp_app/                 # FastMCP app, middleware, tools, declaration, errors,
-                           # personal area (personal.py), task routes (tasks.py)
+                           # personal area (personal.py), task routes (tasks.py),
+                           # language (language.py)
 tests/
 ```
 
