@@ -174,8 +174,10 @@ class DeliveringAudit:
     """The audit sink: the line copy always, the kit's outbox while it is configured.
 
     Safe to call from several threads. A row the outbox refuses (invalid event,
-    unusable file) is still in the copy and is logged by reason, never by content;
-    the request that caused it is never failed by the audit.
+    unusable file) is still in the copy, a copy that cannot be written does not keep
+    the row from the outbox, and both are logged by reason, never by content: the
+    request that caused the row is never failed by the audit. EspoCRM has already
+    acted, so an error here would only make the caller repeat the write.
     """
 
     def __init__(
@@ -193,7 +195,11 @@ class DeliveringAudit:
         return self.writer is not None
 
     def __call__(self, row: dict[str, Any]) -> None:
-        self._copy(row)
+        try:
+            self._copy(row)
+        except (OSError, ValueError) as exc:
+            # A full or read-only disk, or standard error closed at shutdown.
+            logger.error("Audit copy not written: %s", exc.__class__.__name__)
         if self.writer is None:
             return
         try:

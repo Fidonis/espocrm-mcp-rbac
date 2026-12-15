@@ -312,23 +312,23 @@ class TaskRoutes:
         try:
             body = await asyncio.wait_for(self._run(operation, principal, token), DEADLINE)
         except RefusedError as refused:
-            self._record(principal, operation, "denied", refused.audit_code, data_class)
+            await self._record(principal, operation, "denied", refused.audit_code, data_class)
             return _problem(refused.status, refused.code, **refused.extra)
         except TimeoutError:
             logger.info("Task route: EspoCRM did not answer in time (%s)", operation)
-            self._record(principal, operation, "error", "PK-UPSTREAM-001", data_class)
+            await self._record(principal, operation, "error", "PK-UPSTREAM-001", data_class)
             return _problem(502, "unreachable")
         except EnvelopeError as exc:
             if exc.code == ACCESS:
-                self._record(principal, operation, "denied", ACCESS, data_class)
+                await self._record(principal, operation, "denied", ACCESS, data_class)
                 return _problem(403, "forbidden")
-            self._record(principal, operation, "error", exc.code, data_class)
+            await self._record(principal, operation, "error", exc.code, data_class)
             return _problem(502, "unreachable")
         except Exception as exc:
             logger.error("Task route failed: %s (%s)", exc.__class__.__name__, operation)
-            self._record(principal, operation, "error", INTERNAL, data_class)
+            await self._record(principal, operation, "error", INTERNAL, data_class)
             return _problem(500, "internal_error")
-        self._record(principal, operation, "allowed", None, data_class)
+        await self._record(principal, operation, "allowed", None, data_class)
         return JSONResponse(body, headers=_NO_STORE)
 
     async def _run(self, operation: str, principal: Principal, token: str) -> dict[str, Any]:
@@ -356,7 +356,7 @@ class TaskRoutes:
             return task_list(rows, now)
         return task_summary(rows, total, now)
 
-    def _record(
+    async def _record(
         self,
         principal: Principal,
         operation: str,
@@ -364,18 +364,18 @@ class TaskRoutes:
         error_code: str | None,
         data_class: str,
     ) -> None:
-        self._audit(
-            operation_row(
-                principal,
-                writer=self._settings.audit_writer,
-                catalog_id=CATALOG_ID,
-                operation=operation,
-                effect="read",
-                result=result,
-                data_class=data_class,
-                error_code=error_code,
-            )
+        row = operation_row(
+            principal,
+            writer=self._settings.audit_writer,
+            catalog_id=CATALOG_ID,
+            operation=operation,
+            effect="read",
+            result=result,
+            data_class=data_class,
+            error_code=error_code,
         )
+        # The outbox commits with a synchronous write; kept off the event loop.
+        await anyio.to_thread.run_sync(self._audit, row)
 
 
 class TaskRoutesMiddleware:

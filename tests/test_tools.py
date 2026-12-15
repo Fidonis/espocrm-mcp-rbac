@@ -2,19 +2,34 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qsl
 
 import httpx
 import pytest
 from papaia_kit.audit import validate_event
+from papaia_kit.authz import IdentityKind, Principal
 from papaia_kit.errors import parse_envelope
 
 from auth.refusals import RefusalCache
-from conftest import ACCOUNT_ID, CONTACT_ID, PERSON_SUB, Harness, envelope, structured
+from conftest import (
+    ACCOUNT_ID,
+    AUDIENCE,
+    CONTACT_ID,
+    PERSON_SUB,
+    RELAY,
+    Harness,
+    envelope,
+    settings_for,
+    structured,
+)
+from espocrm.client import EspoClient
+from mcp_app import tools
 
 pytestmark = pytest.mark.anyio
 
@@ -559,3 +574,45 @@ async def test_no_token_payload_or_search_text_in_logs(
         assert secret not in logged
         assert secret not in audit
     assert "eyJ" not in audit
+
+
+async def test_a_write_cut_off_mid_call_still_leaves_its_row(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """EspoCRM may have written when the call is cancelled: the row is owed."""
+    principal = Principal(
+        sub=PERSON_SUB,
+        person_id=PERSON_SUB,
+        identity_kind=IdentityKind.PERSON,
+        azp=RELAY,
+        audience=AUDIENCE,
+        roles=frozenset({"espocrm-user"}),
+        issued_at=1,
+        expires_at=301,
+        origin_azp=RELAY,
+        origin_source="azp",
+        origin_asserted_by=None,
+        correlation_id="c-cut",
+        auth_time=1,
+        checked_at=2,
+    )
+    monkeypatch.setattr(tools, "_caller", lambda: (principal, "token"))
+    audit: list[dict[str, Any]] = []
+    runner = tools.Runner(
+        settings_for(tmp_path), audit=audit.append, refusals=RefusalCache(60.0), transport=None
+    )
+    started = asyncio.Event()
+
+    async def stuck(_client: EspoClient) -> dict[str, Any]:
+        started.set()
+        await asyncio.sleep(30)
+        return {}
+
+    call = asyncio.create_task(runner.run("add_note", stuck))
+    await started.wait()
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    assert [(r["operation"], r["result"], r["correlation_id"]) for r in audit] == [
+        ("add_note", "error", "c-cut")
+    ]

@@ -15,10 +15,12 @@ after EspoCRM answered and before the tool returns.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 
+import anyio
 import anyio.to_thread
 import httpx
 from fastmcp import FastMCP
@@ -98,6 +100,12 @@ class Runner:
         except EnvelopeError as exc:
             outcome = "denied" if exc.code == ACCESS else "error"
             await self._record(operation, principal, outcome, exc.code, object_ref)
+            raise
+        except asyncio.CancelledError:
+            # Cut off (client gone, shutdown) while EspoCRM may already have acted:
+            # the call still owes its row.
+            with anyio.CancelScope(shield=True):
+                await self._record(operation, principal, "error", INTERNAL, object_ref)
             raise
         except Exception:
             await self._record(operation, principal, "error", INTERNAL, object_ref)

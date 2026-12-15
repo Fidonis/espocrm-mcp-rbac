@@ -22,7 +22,7 @@ from cryptography.x509.oid import NameOID
 from papaia_kit.audit import validate_event
 from papaia_kit.audit.transport import IngestError
 
-from auth.audit import ClientFolderTransport, DeliveringAudit, build_audit
+from auth.audit import AuditLog, ClientFolderTransport, DeliveringAudit, build_audit
 from conftest import ALLOWLIST, ESPOCRM, Keys, settings_for, write_allowlist
 from mcp_app.server import create_app
 
@@ -135,6 +135,27 @@ def test_a_row_the_outbox_refuses_never_fails_the_caller(
     assert _depth(tmp_path / "state" / "audit" / "outbox.sqlite3") == 0
     assert "refused by the outbox" in caplog.text
     assert "eyJ" not in caplog.text
+
+
+def test_a_copy_that_cannot_be_written_fails_neither_the_caller_nor_the_outbox(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """EspoCRM has acted already: an error here would only make the caller repeat the write."""
+
+    class Recorder:
+        rows: list[dict[str, Any]] = []
+
+        def record(self, row: dict[str, Any]) -> int:
+            self.rows.append(row)
+            return len(self.rows)
+
+    recorder = Recorder()
+    # A folder where the file should be: opening it for writing fails.
+    sink = DeliveringAudit(AuditLog(tmp_path), recorder)  # type: ignore[arg-type]
+    with caplog.at_level(logging.ERROR, logger="auth.audit"):
+        sink(_row())
+    assert [r["operation"] for r in recorder.rows] == ["add_note"]
+    assert "Audit copy not written" in caplog.text
 
 
 def test_without_ingest_settings_only_the_copy_with_one_warning(
