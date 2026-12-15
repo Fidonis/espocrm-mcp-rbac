@@ -265,7 +265,7 @@ def build_audit(
         return DeliveringAudit(line_copy)
     if writer_name.split("/", 1)[0] != source:
         # papaia-audit refuses every row whose writer is not of the certificate's
-        # source, and a refused row holds back every later one for good.
+        # source, the markers of set-aside rows included.
         logger.warning(
             "Audit delivery to papaia-audit is off: AUDIT_WRITER must be %s or start "
             "with %s/; audit rows reach the copy only",
@@ -275,7 +275,9 @@ def build_audit(
         return DeliveringAudit(line_copy)
     try:
         ingest = transport or ClientFolderTransport(str(client_dir), url=ingest_url)
-        writer = FileAuditWriter(str(outbox_file), ingest)
+        # With the source's name the writer sets a row papaia-audit refuses for good
+        # aside and sends a marker in its place, so it never holds back later rows.
+        writer = FileAuditWriter(str(outbox_file), ingest, source=source)
     except (OutboxError, ValueError, OSError, sqlite3.Error) as exc:
         logger.warning(
             "Audit delivery to papaia-audit is off: outbox or ingest address not "

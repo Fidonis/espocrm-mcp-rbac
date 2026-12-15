@@ -194,6 +194,13 @@ Each row goes two ways:
   `papaia-audit` takes the source from the certificate and accepts only rows
   whose writer is that source or starts with `<source>/`, so `AUDIT_WRITER`
   must start with `AUDIT_SOURCE` (`mcp-espocrm`); otherwise delivery stays off.
+  A row `papaia-audit` refuses for good is set aside in the outbox file and a
+  marker row without its content takes its place, so it does not hold back the
+  later ones; at most three in an hour, then the outbox waits for the operator
+  (`papaia-kit audit status|quarantine <file>`). While the platform is being
+  updated nothing is set aside, if the server sees the update: mount the core's
+  `state/` folder read-only and name it in `PAPAIA_HALT_DIR`; without it the
+  kit logs `no_update_signal` once.
 - **A copy** as JSON lines to `AUDIT_FILE` or standard error, always.
 
 Without `AUDIT_OUTBOX_FILE` and `AUDIT_CLIENT_DIR`, or when the outbox or the
@@ -217,11 +224,11 @@ write. This runs in the background and never delays or fails the call that
 started it; a failure is logged by reason and retried in the next window.
 
 The tokens this server receives carry the calling client as `azp` (the chat
-relay, the workplace, Mein Bereich). `papaia-kit` 0.3.1 exchanges such a token
-only for a client that is itself a registered audience and may declare
-`papaia-prefs` as downstream; `mcp-espocrm` is not one yet. Until the kit's
-name register and the realm allow it, the server logs at start that the
-language is not applied and runs without it.
+relay, the workplace, Mein Bereich). `papaia-kit` exchanges such a token only
+for a registered audience whose client has the token exchange; 0.4.0 registers
+`mcp-espocrm` as an audience without it. Until the kit's name register and the
+realm allow it, the server logs at start that the language is not applied and
+runs without it.
 
 EspoCRM blocks a client address after more than ten failed sign-ins within a
 minute. A subject that EspoCRM answered `401` for is therefore refused by this
@@ -248,6 +255,7 @@ All settings are environment variables (or `src/.env`); see
 | `AUDIT_OUTBOX_FILE` | unset | absolute path of the outbox, e.g. `/var/lib/espocrm-mcp/audit/outbox.sqlite3` |
 | `AUDIT_CLIENT_DIR` | unset | folder with `client.crt`, `client.key`, `ca.crt` of the audit source |
 | `AUDIT_INGEST_URL` | `https://papaia-audit:8443/v1/ingest` | ingest of `papaia-audit` (https only) |
+| `PAPAIA_HALT_DIR` | unset | read-only mount of the core's `state/` folder; tells the outbox that the platform is being updated |
 | `AUDIT_SOURCE` | `mcp-espocrm` | source named in the client certificate |
 | `PREFS_URL` | unset (off) | `prefs` service, e.g. `http://prefs:8080` |
 | `PREFS_TOKEN_ENDPOINT` | derived from `OIDC_JWKS_URL` | token endpoint of the realm |
@@ -297,6 +305,18 @@ docker compose -f docker/docker-compose.yml up -d
 
 The image runs as uid 10001 and works with a read-only root file system; the
 audit outbox needs a volume at `/var/lib/espocrm-mcp`.
+
+Each release publishes `ghcr.io/fidonis/espocrm-mcp-rbac:<version>` for
+`linux/amd64` and `linux/arm64` with SBOM and provenance. Pin the digest; its
+keyless signature is checked with:
+
+```bash
+cosign verify \
+  --certificate-identity-regexp '^https://github.com/Fidonis/espocrm-mcp-rbac/' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  ghcr.io/fidonis/espocrm-mcp-rbac@sha256:<digest>
+```
+
 `GET /health` (and `/healthz`) answer `{"status": "ok"}` without a token.
 
 ## Development

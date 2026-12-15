@@ -108,6 +108,43 @@ def test_rows_reach_the_copy_and_the_ingest(tmp_path: Path) -> None:
         assert row["writer"] == WRITER
 
 
+def test_a_row_refused_for_good_does_not_hold_back_later_rows(tmp_path: Path) -> None:
+    class Refusing(FakeIngest):
+        """Stores the rows before the refused one; 422 once that row comes first."""
+
+        def send(self, body: bytes) -> bytes:
+            accepted: list[bytes] = []
+            for line in body.splitlines():
+                if json.loads(line)["operation"] == "log_call":
+                    break
+                accepted.append(line)
+            if not accepted:
+                code = "audit.invalid_submission"
+                raise IngestError("rejected", f"status 422 {code}", status=422, code=code)
+            return super().send(b"\n".join(accepted))
+
+    (tmp_path / "state").mkdir()
+    ingest = Refusing()
+    sink = _delivering(tmp_path, ingest, [])
+    for operation in ("add_note", "log_call", "create_task"):
+        sink(_row(operation=operation))
+    assert sink.writer is not None
+    outbox = tmp_path / "state" / "audit" / "outbox.sqlite3"
+    for _ in range(10):
+        if not _depth(outbox):
+            break
+        sink.writer.deliver_once()
+    assert _depth(outbox) == 0
+    sent = [row for batch in ingest.batches for row in batch]
+    assert [(r["source_seq"], r["operation"]) for r in sent] == [
+        (1, "add_note"),
+        (2, "audit_outbox.quarantine"),
+        (3, "create_task"),
+    ]
+    assert sent[1]["writer"] == f"{SOURCE}/audit-delivery"
+    assert sink.writer.status().quarantined == 1
+
+
 def test_the_delivery_thread_empties_the_outbox(tmp_path: Path) -> None:
     (tmp_path / "state").mkdir()
     ingest, copy = FakeIngest(), list[dict[str, Any]]()

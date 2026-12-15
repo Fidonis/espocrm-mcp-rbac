@@ -7,9 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
+First release.
+
 ### Added
 
-- MCP server for EspoCRM behind the papaia check chain (`papaia-kit` 0.3.1):
+- MCP server for EspoCRM behind the papaia check chain (`papaia-kit` 0.4.0):
   issuer, audience `mcp-espocrm`, client allow list read from
   `AZP_ALLOWLIST_DIR`, effect release, roles `espocrm-user` / `espocrm-admin`
   for persons, no role for service accounts, revocation list.
@@ -38,16 +42,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in `TASK_CLIENTS` (default `papaia-me`); one audit row per request. A task
   client other than `papaia-me` gets 403 on the tool route and the personal
   area, and `papaia-me` may call no tool but `describe_access`.
-- Container image (non-root uid 10001, read-only root file system), `/health`.
+- Container image (non-root uid 10001, read-only root file system), `/health`;
+  published for `linux/amd64` and `linux/arm64` with SBOM and provenance, the
+  digest signed keyless with cosign.
 - Audit rows are delivered to `papaia-audit` through the kit's outbox
   (`FileAuditWriter`, `AUDIT_OUTBOX_FILE`) over mutual TLS with the source
   certificate in `AUDIT_CLIENT_DIR`; standard error (or `AUDIT_FILE`) keeps a
-  copy, and without the settings the server runs with the copy alone (#2).
+  copy, and without the settings the server runs with the copy alone (#2). The
+  default `AUDIT_WRITER` is `mcp-espocrm/espocrm-mcp`, after the source name
+  `papaia-audit` takes from the certificate. A row `papaia-audit` refuses for
+  good is set aside and a marker takes its place, so it does not hold back
+  later rows; with `PAPAIA_HALT_DIR` nothing is set aside while the platform is
+  being updated.
 - The language of Mein Bereich is applied to the person's EspoCRM preferences
   with the person's own token, opt-in with `PREFS_URL`; one audit row per
-  change (#3).
+  change (#3). It has no effect yet: the name register of the kit grants
+  `mcp-espocrm` no token exchange.
 
-### Changed
-
-- The default `AUDIT_WRITER` is `mcp-espocrm/espocrm-mcp`, the source name
-  `papaia-audit` takes from the certificate.
+[Unreleased]: https://github.com/Fidonis/espocrm-mcp-rbac/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/Fidonis/espocrm-mcp-rbac/releases/tag/v0.1.0

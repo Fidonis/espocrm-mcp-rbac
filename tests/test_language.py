@@ -301,7 +301,7 @@ def test_the_kit_refuses_a_received_token_chain_for_this_client(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
     # The tokens this server receives carry the caller's azp; the kit exchanges such
-    # a token only for a client that is a registered audience (the chain holder).
+    # a token only for a registered audience whose client has the token exchange.
     # Until the register and the realm allow it for mcp-espocrm, the feature is off.
     secret = tmp_path / "secret"
     secret.write_text("s3cret-value-for-the-test\n", encoding="utf-8")
@@ -309,5 +309,5 @@ def test_the_kit_refuses_a_received_token_chain_for_this_client(
     assert settings.token_endpoint.endswith("/protocol/openid-connect/token")
     with caplog.at_level(logging.WARNING, logger="mcp_app.language"):
         assert build_reader(settings) is None
-    assert "cannot hold a chain" in caplog.text
+    assert "has no token exchange" in caplog.text
     assert "s3cret" not in caplog.text
