@@ -93,7 +93,9 @@ STEP_UP_MAX_AGE = 300
 CLOCK_LEEWAY = 30
 # Mein Bereich waits 2 s for a module and 10 s for an export.
 SUMMARY_DEADLINE = 1.8
-SUMMARY_REQUEST_TIMEOUT = 1.5
+# Longer than the deadline: the deadline leaves a slow category out. A shorter limit
+# would end the read as "EspoCRM unreachable" and answer 502 for the whole summary.
+SUMMARY_REQUEST_TIMEOUT = 2.5
 EXPORT_DEADLINE = 8.0
 EXPORT_REQUEST_TIMEOUT = 5.0
 PAGE = 200
@@ -326,7 +328,10 @@ async def summary(
     client: EspoClient, clock: Callable[[], float] = time.monotonic
 ) -> dict[str, Any]:
     deadline = clock() + SUMMARY_DEADLINE
-    uid, _name = await _user(client)
+    try:
+        uid, _name = await _within(deadline, clock, _user(client))
+    except TimeoutError:
+        raise EnvelopeError(UPSTREAM) from None
 
     async def count(category: Category) -> int | None:
         base = owner_filter(category, uid)

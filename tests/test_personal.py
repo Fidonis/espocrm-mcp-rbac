@@ -240,6 +240,26 @@ async def test_summary_keeps_within_the_deadline(
     assert "accounts" in ids
 
 
+def test_the_request_limit_never_ends_the_summary_before_its_deadline() -> None:
+    # A request that times out reads as "EspoCRM unreachable" and fails the whole summary;
+    # the deadline leaves only the slow category out.
+    assert personal.SUMMARY_REQUEST_TIMEOUT > personal.SUMMARY_DEADLINE
+
+
+async def test_summary_is_unreachable_when_espocrm_never_names_the_user(
+    harness: Harness,
+    make_token: Callable[..., str],
+    espo: FakeEspo,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(personal, "SUMMARY_DEADLINE", 0.2)
+    espo.delay["/api/v1/App/user"] = 1.0
+    started = time.monotonic()
+    answer = await get(harness, personal.SUMMARY_PATH, me_token(make_token))
+    assert time.monotonic() - started < 0.8
+    assert (answer.status_code, answer.json()["code"]) == (502, "unreachable")
+
+
 async def test_espocrm_not_admitting_the_person_is_remembered(
     harness: Harness, make_token: Callable[..., str], espo: FakeEspo
 ) -> None:
