@@ -315,6 +315,31 @@ class ServerAuthz:
         )
         return self._current_chain().check(token, request)
 
+    def check_person(
+        self,
+        token: str,
+        *,
+        operation: str,
+        correlation_id: str | None,
+        origin_header: str | None,
+    ) -> Principal:
+        """The chain for a read that only a person with a module role may make.
+
+        Used by the personal area: a service account is refused at the identity
+        step, whatever its token says.
+        """
+        request = Request(
+            catalog_id=CATALOG_ID,
+            operation=operation,
+            effect=Effect.READ,
+            identity_kinds=_PERSONS,
+            correlation_id=correlation_id,
+            origin_header=origin_header,
+            no_role_required=False,
+            roles=MODULE_ROLES,
+        )
+        return self._current_chain().check(token, request)
+
     def _current_chain(self) -> CheckChain:
         allowlist = self._allowlist.current()
         with self._lock:

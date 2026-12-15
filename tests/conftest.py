@@ -11,6 +11,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ RELAY = "papaia-chat-relay"
 READER = "papaia-work"
 SERVICE = "svc-flow-events"
 FOREIGN = "papaia-kit-testclient"
+ME = "papaia-me"
 ACCOUNT_ID = "6560a1b2c3d4e5f60"
 CONTACT_ID = "6560a1b2c3d4e5f61"
 
@@ -52,6 +54,7 @@ ALLOWLIST_CLIENTS: dict[str, list[str]] = {
     RELAY: ["read", "write", "check"],
     READER: ["read"],
     SERVICE: ["read", "write", "check"],
+    ME: ["read"],
 }
 ALLOWLIST: dict[str, Any] = {"version": 1, "audiences": {AUDIENCE: ALLOWLIST_CLIENTS}}
 
@@ -110,6 +113,8 @@ class Harness:
     espocrm: respx.MockRouter
     allowlist_dir: Path
     jwks_fetches: list[int] = field(default_factory=list)
+    # The personal area's app (its own TLS port in production).
+    personal: httpx.AsyncClient | None = None
 
     async def rpc(
         self,
@@ -168,8 +173,20 @@ def write_allowlist(folder: Path, data: dict[str, Any]) -> None:
 
 @pytest.fixture
 async def harness(tmp_path: Path, keys: Keys) -> AsyncIterator[Harness]:
-    settings = settings_for(tmp_path)
-    write_allowlist(Path(settings.azp_allowlist_dir), ALLOWLIST)
+    async with open_harness(tmp_path, keys) as opened:
+        yield opened
+
+
+@asynccontextmanager
+async def open_harness(
+    tmp_path: Path,
+    keys: Keys,
+    allowlist: dict[str, Any] | None = None,
+    **overrides: Any,
+) -> AsyncIterator[Harness]:
+    """The app with its settings changed by ``overrides`` and its own allow list."""
+    settings = settings_for(tmp_path, **overrides)
+    write_allowlist(Path(settings.azp_allowlist_dir), allowlist or ALLOWLIST)
     audit: list[dict[str, Any]] = []
     fetches: list[int] = []
 
@@ -182,13 +199,18 @@ async def harness(tmp_path: Path, keys: Keys) -> AsyncIterator[Harness]:
     with respx.mock(base_url=ESPOCRM, assert_all_called=False) as espocrm:
         async with app.router.lifespan_context(app):
             transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://mcp.test") as c:
+            me_transport = httpx.ASGITransport(app=app.state.personal_area)
+            async with (
+                httpx.AsyncClient(transport=transport, base_url="http://mcp.test") as c,
+                httpx.AsyncClient(transport=me_transport, base_url="https://me.test") as me,
+            ):
                 yield Harness(
                     client=c,
                     audit=audit,
                     espocrm=espocrm,
                     allowlist_dir=Path(settings.azp_allowlist_dir),
                     jwks_fetches=fetches,
+                    personal=me,
                 )
 
 
